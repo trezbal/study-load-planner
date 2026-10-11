@@ -1,0 +1,42 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+secrets.toml
+mise.local.toml
+.mise.local.toml
+
+# Local databases, backups, logs and maintenance state
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.log
+backups/
+maintenance_state/
+tmp/
+
+# Editor and operating system files
+.idea/
+.vscode/
+.DS_Store
+
+# Personal checklist
+/TODO.md
