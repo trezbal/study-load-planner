@@ -1,0 +1,10 @@
+# Közvetlen függőségek; a requirements.txt a telepített verziókat rögzíti.
+fastapi
+uvicorn[standard]
+streamlit
+SQLAlchemy
+psycopg[binary]
+pydantic-settings
+python-dotenv
+httpx
+pytest

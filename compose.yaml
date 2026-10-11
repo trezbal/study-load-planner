@@ -1,0 +1,22 @@
+name: study-load-planner
+
+services:
+  db:
+    image: postgres:17.6-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Run mise run setup first}
+      POSTGRES_USER: ${POSTGRES_USER:?Run mise run setup first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run mise run setup first}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

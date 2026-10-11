@@ -1,1 +1,54 @@
-"""A FastAPI-alkalmazás leendő belépési pontja."""
+"""FastAPI-alap, külön alkalmazás- és adatbázis-állapotellenőrzéssel."""
+
+from contextlib import asynccontextmanager
+import logging
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from backend.database import get_engine, get_session
+
+logger = logging.getLogger(__name__)
+
+
+class HealthResponse(BaseModel):
+    """Az állapotellenőrzés publikus válasza."""
+
+    status: str
+    component: str
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Szabadítsd fel az adatbáziskapcsolatokat leállításkor."""
+    yield
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
+        get_engine.cache_clear()
+
+
+app = FastAPI(title="Study Load Planner", version="0.1.0", lifespan=lifespan)
+
+
+@app.get("/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    """Ellenőrizd a backend elérhetőségét adatbázis nélkül."""
+    return HealthResponse(status="ok", component="backend")
+
+
+@app.get("/health/db", response_model=HealthResponse)
+def database_health(
+    session: Annotated[Session, Depends(get_session)],
+) -> HealthResponse:
+    """Valódi adatbázis-lekérdezéssel ellenőrizd a kapcsolatot."""
+    try:
+        session.execute(text("SELECT 1"))
+    except SQLAlchemyError as error:
+        # A driver hibaüzenete tartalmazhat kapcsolati adatot; nem naplózzuk.
+        logger.error("Adatbázis-állapotellenőrzés sikertelen: %s", type(error).__name__)
+        raise HTTPException(503, "Az adatbázis jelenleg nem elérhető.") from None
+    return HealthResponse(status="ok", component="database")

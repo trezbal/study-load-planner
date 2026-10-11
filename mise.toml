@@ -1,0 +1,40 @@
+[tools]
+python = "3.14.7"
+
+[settings]
+python.venv_stdlib = true
+
+[env]
+_.python.venv = { path = ".venv", create = true }
+
+[tasks.setup]
+description = "Függőségek telepítése és helyi konfiguráció létrehozása"
+run = ["python -m pip install -r requirements.txt", "python scripts/setup_local.py"]
+
+[tasks.backend]
+description = "FastAPI fejlesztői szerver"
+run = "python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000"
+
+[tasks.frontend]
+description = "Streamlit fejlesztői szerver"
+run = "python -m streamlit run frontend/app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true"
+
+[tasks."db:up"]
+description = "PostgreSQL indítása, készenlét megvárásával"
+run = "docker compose up -d --wait"
+
+[tasks."db:down"]
+description = "PostgreSQL leállítása, adatok megőrzésével"
+run = "docker compose down"
+
+[tasks."db:logs"]
+description = "PostgreSQL napló"
+run = "docker compose logs -f db"
+
+[tasks.start]
+description = "Adatbázis, backend és frontend indítása"
+run = "python start.py"
+
+[tasks.test]
+description = "Közös tesztcsomag"
+run = "python -m pytest"
