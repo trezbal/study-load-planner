@@ -70,3 +70,55 @@ def test_get_subjects_returns_safe_error_when_table_is_missing(client_and_engine
 
     assert response.status_code == 503
     assert response.json() == {"detail": "A tantárgyak jelenleg nem kérdezhetők le."}
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("  Programozás  ", "Programozás"), ("a" * 200, "a" * 200)],
+)
+def test_post_subject_persists_and_can_be_listed(client_and_engine, name, expected):
+    client, engine = client_and_engine
+
+    response = client.post("/subjects", json={"name": name})
+
+    assert response.status_code == 201
+    body = response.json()
+    assert set(body) == {"id", "name"}
+    assert isinstance(body["id"], int)
+    assert body["id"] > 0
+    assert body["name"] == expected
+
+    with Session(engine) as session:
+        saved = session.get(Subject, body["id"])
+        assert saved is not None
+        assert saved.name == expected
+
+    listed = client.get("/subjects")
+    assert listed.status_code == 200
+    assert listed.json() == [body]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"name": ""}, {"name": " \t\n "}, {"name": "a" * 201},
+     {"name": None}, {"name": 123}, {"name": True}],
+)
+def test_post_invalid_subject_does_not_write_database(client_and_engine, payload):
+    client, engine = client_and_engine
+
+    response = client.post("/subjects", json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "name"]
+    with Session(engine) as session:
+        assert session.scalars(select(Subject)).all() == []
+
+
+def test_post_subject_returns_safe_error_when_table_is_missing(client_and_engine):
+    client, engine = client_and_engine
+    Subject.__table__.drop(engine)
+
+    response = client.post("/subjects", json={"name": "Programozás"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "A tantárgy jelenleg nem menthető."}

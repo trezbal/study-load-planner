@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_session
 from backend.models.subject import Subject
-from backend.schemas.subject import SubjectRead
-from backend.services.subjects import list_subjects
+from backend.schemas.subject import SubjectCreate, SubjectRead
+from backend.services.subjects import create_subject, list_subjects
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/subjects", tags=["Tantárgyak"])
@@ -27,3 +27,18 @@ def get_subjects(
         # A driver teljes hibaüzenete kapcsolati adatot tartalmazhat.
         logger.error("Tantárgyak lekérdezése sikertelen: %s", type(error).__name__)
         raise HTTPException(503, "A tantárgyak jelenleg nem kérdezhetők le.") from None
+
+
+@router.post("", response_model=SubjectRead, status_code=201)
+def post_subject(
+    data: SubjectCreate,
+    session: Annotated[Session, Depends(get_session)],
+) -> Subject:
+    """Mentsd a validált tantárgyat, és add vissza a kiosztott azonosítót is."""
+    try:
+        subject = create_subject(session, data)
+    except SQLAlchemyError as error:
+        logger.error("Tantárgy mentése sikertelen: %s", type(error).__name__)
+        raise HTTPException(503, "A tantárgy jelenleg nem menthető.") from None
+    logger.info("Tantárgy létrehozva, azonosító: %s", subject.id)
+    return subject
