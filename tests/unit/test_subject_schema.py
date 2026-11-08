@@ -3,9 +3,10 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.schemas.subject import SubjectCreate
+from backend.schemas.subject import SubjectCreate, SubjectUpdate
 
 
+@pytest.mark.parametrize("schema", [SubjectCreate, SubjectUpdate])
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
@@ -17,10 +18,11 @@ from backend.schemas.subject import SubjectCreate
         ("  " + "a" * 200 + "  ", "a" * 200),
     ],
 )
-def test_name_is_trimmed_before_length_validation(name, expected):
-    assert SubjectCreate(name=name).name == expected
+def test_name_is_trimmed_before_length_validation(schema, name, expected):
+    assert schema(name=name).name == expected
 
 
+@pytest.mark.parametrize("schema", [SubjectCreate, SubjectUpdate])
 @pytest.mark.parametrize(
     "payload",
     [
@@ -35,7 +37,7 @@ def test_name_is_trimmed_before_length_validation(name, expected):
         {"name": []},
     ],
 )
-def test_invalid_name_raises_validation_error(payload):
+def test_invalid_name_raises_validation_error(schema, payload):
     with pytest.raises(ValidationError) as error:
-        SubjectCreate(**payload)
+        schema(**payload)
     assert error.value.errors()[0]["loc"] == ("name",)

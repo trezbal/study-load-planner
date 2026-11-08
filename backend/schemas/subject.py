@@ -11,6 +11,13 @@ class SubjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class SubjectUpdate(SubjectCreate):
+    """Átnevezés: ugyanazok a névszabályok, mint létrehozáskor.
+
+    Jelenleg csak a név módosítható, ezért azt kötelező megadni.
+    """
+
+
 class SubjectRead(BaseModel):
     """Egy tantárgy API-válasza, ORM-objektumból is előállítható."""
 

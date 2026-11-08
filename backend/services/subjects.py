@@ -4,7 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.models.subject import Subject
-from backend.schemas.subject import SubjectCreate
+from backend.schemas.subject import SubjectCreate, SubjectUpdate
 
 
 def create_subject(session: Session, data: SubjectCreate) -> Subject:
@@ -27,3 +27,21 @@ def create_subject(session: Session, data: SubjectCreate) -> Subject:
 def list_subjects(session: Session) -> list[Subject]:
     statement = select(Subject).order_by(Subject.name)
     return list(session.scalars(statement).all())
+
+
+def update_subject(
+    session: Session, subject_id: int, data: SubjectUpdate,
+) -> Subject | None:
+    """Nevezd át a tantárgyat; nem létező azonosítónál None legyen az eredmény."""
+    try:
+        subject = session.get(Subject, subject_id)
+        if subject is None:
+            return None
+        subject.name = data.name
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()
+        raise
+
+    session.refresh(subject)
+    return subject
