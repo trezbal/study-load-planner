@@ -27,6 +27,10 @@ run = "docker compose up -d --wait"
 description = "PostgreSQL leállítása, adatok megőrzésével"
 run = "docker compose down"
 
+[tasks."db:init"]
+description = "A subjects tábla létrehozása, meglévő adatok megőrzésével"
+run = "python -m backend.init_db"
+
 [tasks."db:logs"]
 description = "PostgreSQL napló"
 run = "docker compose logs -f db"
