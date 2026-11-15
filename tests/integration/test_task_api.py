@@ -1,11 +1,11 @@
-"""Feladatlistázás elkülönített adatbázissal."""
+"""Feladatlistázás és felvitel elkülönített adatbázissal."""
 
 from datetime import date
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -65,3 +65,49 @@ def test_get_tasks_includes_subject_id_and_name(client_and_engine):
         "importance": 1,
         "is_completed": False,
     }]
+
+
+TASK_PAYLOAD = {
+    "subject_id": 7,
+    "title": "  Első ZH  ",
+    "task_type": "zh",
+    "deadline": "2026-11-30",
+    "remaining_hours": "2.50",
+}
+
+
+def test_post_task_persists_and_can_be_listed(client_and_engine):
+    client, engine = client_and_engine
+    with Session(engine) as session:
+        session.add(Subject(id=7, name="Programozás"))
+        session.commit()
+
+    response = client.post("/tasks", json=TASK_PAYLOAD)
+
+    assert response.status_code == 201
+    task = response.json()
+    assert task["title"] == "Első ZH"
+    assert task["subject_id"] == 7
+    assert task["subject_name"] == "Programozás"
+    with Session(engine) as session:
+        saved = session.get(Task, task["id"])
+        assert saved is not None
+        assert saved.subject_id == 7
+        assert saved.remaining_hours == Decimal("2.50")
+    assert client.get("/tasks").json() == [task]
+
+
+@pytest.mark.parametrize(("payload", "status"), [
+    (TASK_PAYLOAD, 404),
+    (TASK_PAYLOAD | {"importance": 6}, 422),
+])
+def test_post_task_rejects_invalid_request_without_writing(
+    client_and_engine, payload, status,
+):
+    client, engine = client_and_engine
+
+    response = client.post("/tasks", json=payload)
+
+    assert response.status_code == status
+    with Session(engine) as session:
+        assert session.scalars(select(Task)).all() == []
