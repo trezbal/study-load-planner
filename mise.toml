@@ -28,7 +28,7 @@ description = "PostgreSQL leállítása, adatok megőrzésével"
 run = "docker compose down"
 
 [tasks."db:init"]
-description = "A subjects tábla létrehozása, meglévő adatok megőrzésével"
+description = "A hiányzó subjects és tasks táblák létrehozása"
 run = "python -m backend.init_db"
 
 [tasks."db:logs"]

@@ -1,4 +1,4 @@
-"""A tantárgytábla létrehozása a konfigurált adatbázisban."""
+"""Az alkalmazási táblák létrehozása a konfigurált adatbázisban."""
 
 import sys
 
@@ -7,11 +7,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.database import Base, get_engine
 from backend.models.subject import Subject
+from backend.models.task import Task
 
 
 def initialize_database(engine: Engine) -> None:
-    """Hozd létre a subjects táblát, ha még nem létezik; adatot ne törölj."""
-    Base.metadata.create_all(engine, tables=[Subject.__table__])
+    """Hozd létre a hiányzó tantárgy- és feladattáblát."""
+    Base.metadata.create_all(engine, tables=[Subject.__table__, Task.__table__])
 
 
 def main() -> int:
@@ -28,7 +29,7 @@ def main() -> int:
         return 1
     finally:
         engine.dispose()
-    print("Az inicializálás kész: a subjects tábla létezik.")
+    print("Az inicializálás kész: a subjects és a tasks tábla létezik.")
     return 0
 
 

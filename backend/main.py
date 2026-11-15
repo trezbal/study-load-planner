@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_engine, get_session
 from backend.api.subjects import router as subjects_router
+from backend.api.task import router as task_router
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Study Load Planner", version="0.1.0", lifespan=lifespan)
 app.include_router(subjects_router)
+app.include_router(task_router)
 
 
 @app.get("/health", response_model=HealthResponse)
