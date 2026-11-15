@@ -1,4 +1,4 @@
-"""Feladatok mentése és listázása az adatbázisból."""
+"""Feladatok mentése, listázása és módosítása."""
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from backend.models.subject import Subject
 from backend.models.task import Task
-from backend.schemas.task import TaskCreate
+from backend.schemas.task import TaskCreate, TaskUpdate
 
 
 class SubjectNotFoundError(LookupError):
@@ -42,3 +42,23 @@ def list_tasks(session: Session) -> list[Task]:
     """Listázd a feladatokat növekvő azonosító szerint."""
     statement = select(Task).options(joinedload(Task.subject)).order_by(Task.id)
     return list(session.scalars(statement).all())
+
+
+def update_task(session: Session, task_id: int, data: TaskUpdate) -> Task | None:
+    """Csak a megadott mezőket módosítsd; hiányzó feladatnál adj None-t."""
+    try:
+        task = session.get(Task, task_id, options=[joinedload(Task.subject)])
+        if task is None:
+            return None
+
+        if data.remaining_hours is not None:
+            task.remaining_hours = data.remaining_hours
+        if data.is_completed is not None:
+            task.is_completed = data.is_completed
+
+        session.commit()
+        session.refresh(task)
+    except SQLAlchemyError:
+        session.rollback()
+        raise
+    return task

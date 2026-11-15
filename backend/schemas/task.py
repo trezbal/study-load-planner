@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from pydantic import AliasPath, BaseModel, ConfigDict, Field
+from pydantic import AliasPath, BaseModel, ConfigDict, Field, model_validator
 
 from backend.models.task import TaskType
 
@@ -20,6 +20,27 @@ class TaskCreate(BaseModel):
     remaining_hours: Decimal = Field(ge=0, max_digits=8, decimal_places=2)
     importance: int = Field(default=1, strict=True, ge=1, le=5)
     is_completed: bool = Field(default=False, strict=True)
+
+
+class TaskUpdate(BaseModel):
+    """A feladat állapota és hátralévő munkaideje módosítható."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    remaining_hours: Decimal | None = Field(
+        default=None, ge=0, max_digits=8, decimal_places=2
+    )
+    is_completed: bool | None = Field(default=None, strict=True)
+
+    @model_validator(mode="after")
+    def check_changes(self) -> "TaskUpdate":
+        """Legalább egy mező kell, és a megadott érték nem lehet null."""
+        if not self.model_fields_set:
+            raise ValueError("Legalább egy módosítandó mezőt adj meg.")
+        for field in self.model_fields_set:
+            if getattr(self, field) is None:
+                raise ValueError(f"A(z) {field} értéke nem lehet null.")
+        return self
 
 
 class TaskRead(BaseModel):

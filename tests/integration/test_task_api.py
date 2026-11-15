@@ -111,3 +111,42 @@ def test_post_task_rejects_invalid_request_without_writing(
     assert response.status_code == status
     with Session(engine) as session:
         assert session.scalars(select(Task)).all() == []
+
+
+def test_patch_task_updates_only_supplied_fields(client_and_engine):
+    client, engine = client_and_engine
+    with Session(engine) as session:
+        session.add(Subject(id=7, name="Programozás"))
+        session.commit()
+    original = client.post("/tasks", json=TASK_PAYLOAD).json()
+    path = f"/tasks/{original['id']}"
+
+    completed = client.patch(path, json={"is_completed": True})
+    assert completed.status_code == 200
+    assert completed.json() == original | {"is_completed": True}
+
+    zero_hours = client.patch(path, json={"remaining_hours": 0})
+    assert zero_hours.status_code == 200
+    assert zero_hours.json() == completed.json() | {"remaining_hours": "0.00"}
+
+    reopened = client.patch(path, json={"is_completed": False})
+    assert reopened.status_code == 200
+    assert reopened.json() == zero_hours.json() | {"is_completed": False}
+    assert client.get("/tasks").json() == [reopened.json()]
+
+
+@pytest.mark.parametrize(("payload", "status"), [
+    ({"is_completed": True}, 404),
+    ({}, 422),
+    ({"remaining_hours": None}, 422),
+    ({"remaining_hours": -1}, 422),
+    ({"title": "Új cím"}, 422),
+])
+def test_patch_task_rejects_missing_task_or_invalid_changes(
+    client_and_engine, payload, status,
+):
+    client, _ = client_and_engine
+
+    response = client.patch("/tasks/999", json=payload)
+
+    assert response.status_code == status

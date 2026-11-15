@@ -3,14 +3,19 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import get_session
 from backend.models.task import Task
-from backend.schemas.task import TaskCreate, TaskRead
-from backend.services.task import SubjectNotFoundError, create_task, list_tasks
+from backend.schemas.task import TaskCreate, TaskRead, TaskUpdate
+from backend.services.task import (
+    SubjectNotFoundError,
+    create_task,
+    list_tasks,
+    update_task,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tasks", tags=["Feladatok"])
@@ -45,3 +50,21 @@ def post_task(
         raise HTTPException(503, "A feladat jelenleg nem menthető.") from None
     logger.info("Feladat létrehozva, azonosító: %s", response.id)
     return response
+
+
+@router.patch("/{task_id}", response_model=TaskRead)
+def patch_task(
+    task_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    data: TaskUpdate,
+    session: Annotated[Session, Depends(get_session)],
+) -> Task:
+    """Módosítsd a feladat készültségét vagy hátralévő munkaidejét."""
+    try:
+        task = update_task(session, task_id, data)
+    except SQLAlchemyError as error:
+        logger.error("Feladat módosítása sikertelen: %s", type(error).__name__)
+        raise HTTPException(503, "A feladat jelenleg nem módosítható.") from None
+    if task is None:
+        raise HTTPException(404, "A feladat nem található.")
+    logger.info("Feladat módosítva, azonosító: %s", task.id)
+    return task
