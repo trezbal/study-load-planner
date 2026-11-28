@@ -16,3 +16,29 @@ class ApiClient:
         response = httpx.get(f"{self.base_url}{path}", timeout=self.timeout)
         response.raise_for_status()
         return response.json()
+
+    def list_subjects(self) -> list[dict[str, int | str]]:
+        """Kérd le a tantárgyakat a backendtől, hálózati időkorláttal."""
+        response = httpx.get(f"{self.base_url}/subjects", timeout=self.timeout)
+        response.raise_for_status()
+        return response.json()
+
+    def create_subject(self, name: str) -> dict[str, int | str]:
+        """Küldd el az új tantárgy nevét JSON-ként a backendnek."""
+        response = httpx.post(
+            f"{self.base_url}/subjects",
+            json={"name": name},
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def update_subject(self, subject_id: int, name: str) -> dict[str, int | str]:
+        """Módosítsd az azonosítóval megadott tantárgy nevét."""
+        response = httpx.patch(
+            f"{self.base_url}/subjects/{subject_id}",
+            json={"name": name},
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        return response.json()

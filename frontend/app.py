@@ -1,19 +1,16 @@
-"""A terheléstervező kezdőfelülete és a kapcsolat ellenőrzése."""
+"""A terheléstervező közös kerete, konfigurációja és navigációja."""
 
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-import httpx
 import streamlit as st
 
-from api_client import ApiClient
+from frontend.api_client import ApiClient
+from frontend.views.subjects import render as render_subjects
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 st.set_page_config(page_title="Tanulási terheléstervező", page_icon="📚")
-st.title("ZH- és beadandóterhelés-tervező")
-st.write("Itt követheted majd a határidőidet és a tanulási terhelésedet.")
-st.info("A tantárgyak és feladatok kezelése a következő fejlesztési lépésben készül el.")
 
 backend_url = os.getenv("BACKEND_URL")
 if not backend_url:
@@ -21,13 +18,19 @@ if not backend_url:
     st.stop()
 
 client = ApiClient(backend_url, float(os.getenv("HTTP_TIMEOUT_SECONDS", "5")))
-st.button("Kapcsolat újraellenőrzése")
-for label, is_database in [("Backend", False), ("Adatbázis", True)]:
-    try:
-        result = client.health(database=is_database)
-        if result.get("status") == "ok":
-            st.success(f"{label}: elérhető")
-        else:
-            st.warning(f"{label}: váratlan állapotválasz")
-    except httpx.HTTPError:
-        st.error(f"{label}: nem elérhető. Ellenőrizd, hogy a szolgáltatás fut-e.")
+
+
+def show_subjects() -> None:
+    """A Streamlit oldalfüggvényének nem lehet kötelező paramétere."""
+    render_subjects(client)
+
+
+subject_page = st.Page(show_subjects, title="Tantárgyak", icon="📚", default=True)
+page = st.navigation([subject_page], position="hidden")
+# Egy oldalnál a beépített menü rejtett, ezért külön linket jelenítünk meg.
+st.sidebar.title("Tanulási terheléstervező")
+st.sidebar.caption("ZH-k és beadandók")
+st.sidebar.divider()
+st.sidebar.caption("Menü")
+st.sidebar.page_link(subject_page, label="Tantárgyak", icon="📚")
+page.run()
