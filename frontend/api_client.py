@@ -48,3 +48,11 @@ class ApiClient:
         response = httpx.get(f"{self.base_url}/tasks", timeout=self.timeout)
         response.raise_for_status()
         return response.json()
+
+    def create_task(self, data: dict[str, int | str | bool]) -> dict[str, int | str | bool]:
+        """Küldd el az új feladat adatait JSON-ként a backendnek."""
+        response = httpx.post(
+            f"{self.base_url}/tasks", json=data, timeout=self.timeout
+        )
+        response.raise_for_status()
+        return response.json()
