@@ -56,3 +56,13 @@ class ApiClient:
         )
         response.raise_for_status()
         return response.json()
+
+    def update_task(
+        self, task_id: int, data: dict[str, str | bool]
+    ) -> dict[str, int | str | bool]:
+        """Módosítsd a feladat hátralévő idejét és készültségét."""
+        response = httpx.patch(
+            f"{self.base_url}/tasks/{task_id}", json=data, timeout=self.timeout
+        )
+        response.raise_for_status()
+        return response.json()

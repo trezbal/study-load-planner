@@ -1,4 +1,4 @@
-"""Feladatlista és felvitel ellenőrzése helyettesített HTTP-válaszokkal."""
+"""Feladatkezelés ellenőrzése helyettesített HTTP-válaszokkal."""
 
 from datetime import date
 
@@ -59,7 +59,7 @@ def test_frontend_displays_tasks_and_refreshes(monkeypatch):
     assert not app.exception
     assert not app.error
     assert app.title[0].value == "Feladatok"
-    assert [tab.label for tab in app.tabs] == ["Lista", "Új feladat"]
+    assert [tab.label for tab in app.tabs] == ["Lista", "Új feladat", "Módosítás"]
     rows = app.dataframe[0].value.to_dict("records")
     assert rows == [
         {**tasks[0], "task_type": "ZH", "deadline": date(2026, 12, 5), "remaining_hours": 2.5},
@@ -73,6 +73,8 @@ def test_frontend_displays_tasks_and_refreshes(monkeypatch):
     assert not app.error
     assert not app.dataframe
     assert app.info[0].value == "Még nincs felvett feladat."
+    assert not app.tabs[2].selectbox
+    assert "Még nincs módosítható feladat" in app.tabs[2].info[0].value
     assert requests == [("http://test-backend/tasks", 3)] * 2
 
 
@@ -225,3 +227,106 @@ def test_frontend_requires_subjects_before_task_creation(monkeypatch, unavailabl
         assert app.tabs[1].error
     else:
         assert "vegyél fel egy tantárgyat" in app.tabs[1].info[0].value
+
+
+@pytest.mark.parametrize(("hours", "completed"), [(3.0, True), (0.0, False)])
+def test_frontend_updates_selected_task_and_refreshes_list(monkeypatch, hours, completed):
+    tasks = [
+        {
+            "id": 4, "subject_id": 2, "subject_name": "Programozás",
+            "title": "ZH", "task_type": "zh", "deadline": "2026-12-05",
+            "remaining_hours": "2.50", "importance": 2, "is_completed": True,
+        },
+        {
+            "id": 8, "subject_id": 2, "subject_name": "Programozás",
+            "title": "Beadandó", "task_type": "beadando", "deadline": "2026-12-17",
+            "remaining_hours": "4.00", "importance": 3, "is_completed": False,
+        },
+    ]
+    requests = []
+
+    def fake_get(url, *, timeout):
+        data = [] if url.endswith("/subjects") else tasks
+        return httpx.Response(200, json=data, request=httpx.Request("GET", url))
+
+    def fake_patch(url, *, json, timeout):
+        requests.append((url, json, timeout))
+        tasks[1].update(json)
+        return httpx.Response(200, json=tasks[1], request=httpx.Request("PATCH", url))
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "patch", fake_patch)
+    app = AppTest.from_function(task_page).run()
+    assert app.number_input(key="task_update_hours_4").value == 2.5
+    assert app.checkbox(key="task_update_completed_4").value is True
+
+    app.selectbox(key="task_update_select").select(8).run()
+    assert not app.exception
+    assert app.number_input(key="task_update_hours_8").value == 4.0
+    assert app.checkbox(key="task_update_completed_8").value is False
+    assert requests == []
+
+    app.number_input(key="task_update_hours_8").set_value(hours)
+    app.checkbox(key="task_update_completed_8").set_value(completed)
+    app.button(key="task_update_submit").click().run()
+
+    expected_hours = 0.0 if completed else hours
+    assert not app.exception
+    assert not app.error
+    assert app.tabs[2].success[0].value == "A feladat módosítása sikerült."
+    assert app.selectbox(key="task_update_select").value == 8
+    assert app.number_input(key="task_update_hours_8").value == expected_hours
+    assert app.checkbox(key="task_update_completed_8").value is completed
+    rows = app.dataframe[0].value.to_dict("records")
+    assert rows[0]["remaining_hours"] == 2.5
+    assert rows[0]["is_completed"] is True
+    assert rows[1]["remaining_hours"] == expected_hours
+    assert rows[1]["is_completed"] is completed
+
+    app.button(key="tasks_refresh").click().run()
+    assert not app.exception
+    assert not app.success
+    assert requests == [
+        (
+            "http://test-backend/tasks/8",
+            {"remaining_hours": f"{expected_hours:.2f}", "is_completed": completed},
+            3,
+        )
+    ]
+
+
+@pytest.mark.parametrize("failure", [404, 503, "timeout"])
+def test_frontend_preserves_changes_when_task_update_fails(monkeypatch, failure):
+    task = {
+        "id": 4, "subject_id": 2, "subject_name": "Programozás",
+        "title": "ZH", "task_type": "zh", "deadline": "2026-12-05",
+        "remaining_hours": "2.50", "importance": 2, "is_completed": False,
+    }
+    requests = []
+
+    def fake_get(url, *, timeout):
+        data = [] if url.endswith("/subjects") else [task]
+        return httpx.Response(200, json=data, request=httpx.Request("GET", url))
+
+    def fake_patch(url, *, json, timeout):
+        requests.append(json)
+        request = httpx.Request("PATCH", url)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("private-connection-details", request=request)
+        return httpx.Response(failure, text="private-connection-details", request=request)
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "patch", fake_patch)
+    app = AppTest.from_function(task_page).run()
+    app.number_input(key="task_update_hours_4").set_value(1.25)
+    app.checkbox(key="task_update_completed_4").set_value(True)
+    app.button(key="task_update_submit").click().run()
+
+    assert not app.exception
+    assert not app.success
+    assert len(app.tabs[2].error) == 1
+    assert "private-connection-details" not in app.error[0].value
+    assert app.number_input(key="task_update_hours_4").value == 1.25
+    assert app.checkbox(key="task_update_completed_4").value is True
+    assert app.dataframe[0].value.to_dict("records")[0]["remaining_hours"] == 2.5
+    assert requests == [{"remaining_hours": "0.00", "is_completed": True}]

@@ -1,5 +1,7 @@
 """Feladatok mentése, listázása és módosítása."""
 
+from decimal import Decimal
+
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
@@ -24,7 +26,7 @@ def create_task(session: Session, data: TaskCreate) -> Task:
             title=data.title,
             task_type=data.task_type,
             deadline=data.deadline,
-            remaining_hours=data.remaining_hours,
+            remaining_hours=Decimal("0.00") if data.is_completed else data.remaining_hours,
             importance=data.importance,
             is_completed=data.is_completed,
         )
@@ -45,7 +47,7 @@ def list_tasks(session: Session) -> list[Task]:
 
 
 def update_task(session: Session, task_id: int, data: TaskUpdate) -> Task | None:
-    """Csak a megadott mezőket módosítsd; hiányzó feladatnál adj None-t."""
+    """Módosítsd a megadott mezőket; elkészült feladatnál nullázd a hátralévő időt."""
     try:
         task = session.get(Task, task_id, options=[joinedload(Task.subject)])
         if task is None:
@@ -55,6 +57,8 @@ def update_task(session: Session, task_id: int, data: TaskUpdate) -> Task | None
             task.remaining_hours = data.remaining_hours
         if data.is_completed is not None:
             task.is_completed = data.is_completed
+        if task.is_completed:
+            task.remaining_hours = Decimal("0.00")
 
         session.commit()
         session.refresh(task)

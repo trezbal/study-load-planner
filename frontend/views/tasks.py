@@ -1,4 +1,4 @@
-"""ZH-k és beadandók felvétele és listázása a saját API segítségével."""
+"""ZH-k és beadandók felvétele, listázása és módosítása a saját API segítségével."""
 
 from datetime import date
 
@@ -108,16 +108,74 @@ def render_create_form(client: ApiClient) -> None:
         st.rerun()
 
 
-def render_list(client: ApiClient) -> None:
-    """Jelenítsd meg a feladatokat olvasható táblázatban, frissítés gombbal."""
-    heading_column, refresh_column = st.columns([3, 2], vertical_alignment="center")
-    with heading_column:
-        st.subheader("ZH-k és beadandók")
-    with refresh_column:
-        st.button("Lista frissítése", key="tasks_refresh")
+def render_update_form(
+    client: ApiClient, tasks: list[dict[str, int | str | bool]]
+) -> None:
+    """Töltsd be a kiválasztott feladat adatait, és beküldéskor módosítsd őket."""
+    if not tasks:
+        st.info("Még nincs módosítható feladat. Az Új feladat fülön vehetsz fel egyet.")
+        return
+
+    tasks_by_id = {task["id"]: task for task in tasks}
+    updated_id = st.session_state.pop("task_updated_id", None)
+    if updated_id in tasks_by_id:
+        # Mentés után a kiválasztást és a mezőket is szinkronizáljuk a backenddel.
+        updated_task = tasks_by_id[updated_id]
+        st.session_state["task_update_select"] = updated_id
+        st.session_state[f"task_update_hours_{updated_id}"] = float(updated_task["remaining_hours"])
+        st.session_state[f"task_update_completed_{updated_id}"] = updated_task["is_completed"]
+        st.success("A feladat módosítása sikerült.")
+
+    # A választó az űrlapon kívül van, így váltáskor azonnal a megfelelő adatok látszanak.
+    task_id = st.selectbox(
+        "Módosítandó feladat",
+        options=list(tasks_by_id),
+        format_func=lambda value: (
+            f"{tasks_by_id[value]['subject_name']} – {tasks_by_id[value]['title']} (#{value})"
+        ),
+        key="task_update_select",
+    )
+    task = tasks_by_id[task_id]
+    with st.form("task_update"):
+        remaining_hours = st.number_input(
+            "Feladatra még szükséges idő (óra)",
+            min_value=0.0, max_value=999999.99,
+            value=float(task["remaining_hours"]), step=0.25, format="%.2f",
+            key=f"task_update_hours_{task_id}",
+            help="Becsüld meg, hány óra munka vagy felkészülés van még hátra.",
+        )
+        is_completed = st.checkbox(
+            "A feladat elkészült", value=task["is_completed"],
+            key=f"task_update_completed_{task_id}",
+            help="Készre jelöléskor a mentés automatikusan 0-ra állítja a hátralévő időt.",
+        )
+        submitted = st.form_submit_button("Módosítás mentése", key="task_update_submit")
+
+    if not submitted:
+        return
 
     try:
-        tasks = client.list_tasks()
+        client.update_task(task_id, {
+            "remaining_hours": "0.00" if is_completed else f"{remaining_hours:.2f}",
+            "is_completed": is_completed,
+        })
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            st.error("A feladat nem található. Frissítsd a listát.")
+        elif error.response.status_code == 422:
+            st.error("A megadott adatok hibásak. Ellenőrizd az űrlap mezőit.")
+        else:
+            st.error("A feladat jelenleg nem módosítható. Próbáld újra később.")
+    except (httpx.RequestError, ValueError):
+        st.error("A módosítás eredménye nem ellenőrizhető. Frissítsd a listát.")
+    else:
+        st.session_state["task_updated_id"] = task_id
+        st.rerun()
+
+
+def render_list(tasks: list[dict[str, int | str | bool]]) -> None:
+    """Jelenítsd meg a már lekért feladatokat olvasható táblázatban."""
+    try:
         # A JSON dátumot és óraszámot szövegként adja vissza; a táblázatban
         # valódi dátum és szám kell a megfelelő megjelenítéshez és rendezéshez.
         rows = [
@@ -131,8 +189,6 @@ def render_list(client: ApiClient) -> None:
             }
             for task in tasks
         ]
-    except httpx.HTTPError:
-        st.error("A feladatok nem tölthetők be. Próbáld újra a Lista frissítése gombbal.")
     except ValueError:
         st.error("A feladatlista válasza nem feldolgozható. Próbáld újra később.")
     else:
@@ -166,11 +222,33 @@ def render_list(client: ApiClient) -> None:
 
 
 def render(client: ApiClient) -> None:
-    """Külön fülön jelenítsd meg a feladatlistát és az új feladat űrlapját."""
+    """Külön füleken jelenítsd meg a listát, felvitelt és módosítást."""
     st.title("Feladatok")
-    list_tab, create_tab = st.tabs(["Lista", "Új feladat"])
+    list_tab, create_tab, update_tab = st.tabs(["Lista", "Új feladat", "Módosítás"])
     # Előbb mentünk, így a Lista fülön már az újonnan lekért adatok jelennek meg.
     with create_tab:
         render_create_form(client)
     with list_tab:
-        render_list(client)
+        heading_column, refresh_column = st.columns([3, 2], vertical_alignment="center")
+        with heading_column:
+            st.subheader("ZH-k és beadandók")
+        with refresh_column:
+            st.button("Lista frissítése", key="tasks_refresh")
+
+    try:
+        tasks = client.list_tasks()
+    except httpx.HTTPError:
+        with list_tab:
+            st.error("A feladatok nem tölthetők be. Próbáld újra a Lista frissítése gombbal.")
+        with update_tab:
+            st.info("A módosításhoz előbb frissítsd a feladatlistát a Lista fülön.")
+    except ValueError:
+        with list_tab:
+            st.error("A feladatlista válasza nem feldolgozható. Próbáld újra később.")
+        with update_tab:
+            st.info("A módosításhoz előbb frissítsd a feladatlistát a Lista fülön.")
+    else:
+        with list_tab:
+            render_list(tasks)
+        with update_tab:
+            render_update_form(client, tasks)
