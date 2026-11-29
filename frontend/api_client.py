@@ -42,3 +42,9 @@ class ApiClient:
         )
         response.raise_for_status()
         return response.json()
+
+    def list_tasks(self) -> list[dict[str, int | str | bool]]:
+        """Kérd le a ZH-kat és beadandókat a backendtől."""
+        response = httpx.get(f"{self.base_url}/tasks", timeout=self.timeout)
+        response.raise_for_status()
+        return response.json()

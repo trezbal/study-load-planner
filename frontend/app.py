@@ -8,6 +8,7 @@ import streamlit as st
 
 from frontend.api_client import ApiClient
 from frontend.views.subjects import render as render_subjects
+from frontend.views.tasks import render as render_tasks
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 st.set_page_config(page_title="Tanulási terheléstervező", page_icon="📚")
@@ -25,12 +26,19 @@ def show_subjects() -> None:
     render_subjects(client)
 
 
+def show_tasks() -> None:
+    """Jelenítsd meg a feladatokat a közös API-klienssel."""
+    render_tasks(client)
+
+
 subject_page = st.Page(show_subjects, title="Tantárgyak", icon="📚", default=True)
-page = st.navigation([subject_page], position="hidden")
-# Egy oldalnál a beépített menü rejtett, ezért külön linket jelenítünk meg.
+task_page = st.Page(show_tasks, title="Feladatok", icon="📝", url_path="feladatok")
+page = st.navigation([subject_page, task_page], position="hidden")
+# A menüt saját linkekkel jelenítjük meg az alkalmazás neve alatt.
 st.sidebar.title("Tanulási terheléstervező")
 st.sidebar.caption("ZH-k és beadandók")
 st.sidebar.divider()
 st.sidebar.caption("Menü")
 st.sidebar.page_link(subject_page, label="Tantárgyak", icon="📚")
+st.sidebar.page_link(task_page, label="Feladatok", icon="📝")
 page.run()
