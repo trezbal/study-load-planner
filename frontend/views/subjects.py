@@ -8,8 +8,12 @@ from frontend.api_client import ApiClient
 
 def render_create_form(client: ApiClient) -> None:
     """Az új tantárgyat csak az űrlap beküldésekor mentsd el."""
+    if st.session_state.pop("subject_create_success", False):
+        st.session_state["subject_create_name"] = ""
+        st.success("A tantárgy mentése sikerült.")
+
     with st.form("subject_create"):
-        name = st.text_input("Tantárgy neve", max_chars=200)
+        name = st.text_input("Tantárgy neve", max_chars=200, key="subject_create_name")
         submitted = st.form_submit_button("Tantárgy mentése", key="subject_create_submit")
 
     if not submitted:
@@ -33,7 +37,8 @@ def render_create_form(client: ApiClient) -> None:
             "Nézd meg a tantárgylistát, mielőtt újra elküldöd."
         )
     else:
-        st.success("A tantárgy mentése sikerült.")
+        st.session_state["subject_create_success"] = True
+        st.rerun()
 
 
 def render_update_form(client: ApiClient, subjects: list[dict[str, int | str]]) -> bool:
@@ -43,6 +48,7 @@ def render_update_form(client: ApiClient, subjects: list[dict[str, int | str]]) 
     if updated_id in subject_names:
         # Az ID ugyanaz maradt, de a böngészőben tárolt feliratot is frissíteni kell.
         st.session_state["subject_update_select"] = updated_id
+        st.session_state[f"subject_update_name_{updated_id}"] = ""
 
     # A választás az űrlapon kívül van, így azonnal betölti a kiválasztott nevet.
     subject_id = st.selectbox(
@@ -51,12 +57,15 @@ def render_update_form(client: ApiClient, subjects: list[dict[str, int | str]]) 
         format_func=lambda value: f"{subject_names[value]} (#{value})",
         key="subject_update_select",
     )
+    name_key = f"subject_update_name_{subject_id}"
+    if name_key not in st.session_state:
+        st.session_state[name_key] = subject_names[subject_id]
+
     with st.form("subject_update"):
         name = st.text_input(
             "Új tantárgynév",
-            value=subject_names[subject_id],
             max_chars=200,
-            key=f"subject_update_name_{subject_id}",
+            key=name_key,
         )
         submitted = st.form_submit_button(
             "Módosítás mentése", key="subject_update_submit"

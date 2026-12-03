@@ -115,6 +115,7 @@ def test_frontend_creates_subject_and_updates_list(monkeypatch):
     assert not app.exception
     assert not app.error
     assert app.success[0].value == "A tantárgy mentése sikerült."
+    assert app.text_input(key="subject_create_name").value == ""
     assert app.dataframe[0].value.to_dict("records") == [
         {"id": 1, "name": "Programozás"}
     ]
@@ -188,6 +189,7 @@ def test_frontend_updates_selected_subject_and_refreshes_list(monkeypatch):
     assert not app.exception
     assert not app.error
     assert app.success[0].value == "A tantárgy módosítása sikerült."
+    assert app.text_input(key="subject_update_name_7").value == ""
     assert app.selectbox(key="subject_update_select").value == 7
     assert app.selectbox(key="subject_update_select").options == [
         "Adatbázisok (#2)", "Programozás II. (#7)"
@@ -201,6 +203,7 @@ def test_frontend_updates_selected_subject_and_refreshes_list(monkeypatch):
     ]
     app.button(key="subjects_refresh").click().run()
     assert not app.exception
+    assert app.text_input(key="subject_update_name_7").value == ""
     assert requests == [
         ("http://test-backend/subjects/7", {"name": "Programozás II."}, 3.0)
     ]
