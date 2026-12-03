@@ -14,6 +14,7 @@ from backend.database import get_engine, get_session
 from backend.api.subjects import router as subjects_router
 from backend.api.task import router as task_router
 from backend.api.planning import router as planning_router
+from backend.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +29,13 @@ class HealthResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Szabadítsd fel az adatbáziskapcsolatokat leállításkor."""
+    configure_logging()
+    logger.info("Backend elindult.")
     yield
     if get_engine.cache_info().currsize:
         get_engine().dispose()
         get_engine.cache_clear()
+    logger.info("Backend leállt.")
 
 
 app = FastAPI(title="Study Load Planner", version="0.1.0", lifespan=lifespan)
