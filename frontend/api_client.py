@@ -66,3 +66,13 @@ class ApiClient:
         )
         response.raise_for_status()
         return response.json()
+
+    def analyze_planning(
+        self, data: dict[str, str]
+    ) -> dict[str, list[dict[str, int | str | bool]]]:
+        """Kérd a tárolt feladatok terheléselemzését a megadott időkerettel."""
+        response = httpx.post(
+            f"{self.base_url}/planning/analyze", json=data, timeout=self.timeout
+        )
+        response.raise_for_status()
+        return response.json()

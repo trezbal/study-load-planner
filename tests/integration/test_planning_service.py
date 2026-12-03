@@ -50,12 +50,11 @@ def test_planning_service_analyzes_stored_tasks_without_modifying_them():
         with Session(engine) as session:
             result = PlanningService(session).analyze(Decimal(2), reference)
 
-            assert [task.task_id for task in result.ordered_tasks] == [3, 2, 1]
+            assert [task.task_id for task in result.ordered_tasks] == [2, 1]
             assert [task.task_id for task in result.overdue_tasks] == [3]
-            # 1 lejárt óra + 6 + 7 óra munka; öt nap × 2 óra kapacitás.
+            # A lejárt óra kimarad: 6 + 7 óra munka; öt nap × 2 óra kapacitás.
             assert result.deadlines == (
-                DeadlineLoad(overdue, Decimal(1), Decimal(0), Decimal(1)),
-                DeadlineLoad(deadline, Decimal(14), Decimal(10), Decimal(4)),
+                DeadlineLoad(deadline, Decimal(13), Decimal(10), Decimal(3), Decimal(13)),
             )
             stored = session.execute(select(
                 Task.id, Task.deadline, Task.remaining_hours,

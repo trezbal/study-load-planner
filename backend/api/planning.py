@@ -30,5 +30,5 @@ def analyze_planning(
     except SQLAlchemyError as error:
         logger.error("Terheléselemzés sikertelen: %s", type(error).__name__)
         raise HTTPException(503, "A terheléselemzés jelenleg nem elérhető.") from None
-    logger.info("Terheléselemzés kész, befejezetlen feladatok: %s", len(result.ordered_tasks))
+    logger.info("Terheléselemzés kész, tervezett feladatok: %s", len(result.ordered_tasks))
     return result

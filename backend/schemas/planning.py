@@ -26,7 +26,7 @@ class PlanningTaskRead(BaseModel):
 
 
 class DeadlineLoadRead(BaseModel):
-    """Egy határidőig összesített munkaórák, kapacitás és hiány."""
+    """Az adott nap feladatainak ideje, összesített órák, kapacitás és hiány."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,6 +34,7 @@ class DeadlineLoadRead(BaseModel):
     required_hours: Decimal
     available_hours: Decimal
     shortage_hours: Decimal
+    task_hours: Decimal
 
 
 class PlanningResponse(BaseModel):

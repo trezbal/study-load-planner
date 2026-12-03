@@ -2,6 +2,7 @@
 fastapi
 uvicorn[standard]
 streamlit
+altair
 SQLAlchemy
 psycopg[binary]
 pydantic-settings

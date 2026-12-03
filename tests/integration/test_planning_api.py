@@ -49,6 +49,11 @@ def test_planning_api_analyzes_database_tasks_and_validates_capacity(monkeypatch
                         remaining_hours=hours, importance=importance,
                         is_completed=completed,
                     ))
+                session.add(Task(
+                    id=4, subject_id=1, title="Lejárt feladat",
+                    task_type=TaskType.EXAM, deadline=date(2026, 11, 21),
+                    remaining_hours=Decimal(50), is_completed=False,
+                ))
                 session.commit()
 
             response = client.post("/planning/analyze", json=payload)
@@ -61,10 +66,14 @@ def test_planning_api_analyzes_database_tasks_and_validates_capacity(monkeypatch
                     {"task_id": 1, "deadline": "2026-11-26", "remaining_hours": "7.00",
                      "importance": 1, "is_completed": False},
                 ],
-                "overdue_tasks": [],
+                "overdue_tasks": [{
+                    "task_id": 4, "deadline": "2026-11-21", "remaining_hours": "50.00",
+                    "importance": 1, "is_completed": False,
+                }],
                 "deadlines": [{
                     "deadline": "2026-11-26", "required_hours": "13.00",
                     "available_hours": "10", "shortage_hours": "3.00",
+                    "task_hours": "13.00",
                 }],
             }
             invalid = client.post(
@@ -77,6 +86,7 @@ def test_planning_api_analyzes_database_tasks_and_validates_capacity(monkeypatch
                 ).order_by(Task.id)).all()
                 assert list(records) == [
                     (1, Decimal(7), False), (2, Decimal(6), False), (3, Decimal(100), True),
+                    (4, Decimal(50), False),
                 ]
     finally:
         engine.dispose()

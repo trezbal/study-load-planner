@@ -58,12 +58,13 @@ class PlanningTask:
 
 @dataclass(frozen=True)
 class DeadlineLoad:
-    """Az adott határidőig összesített szükséglet, kapacitás és hiány."""
+    """Aznap esedékes munka, összesített szükséglet, kapacitás és hiány."""
 
     deadline: date
     required_hours: Decimal
     available_hours: Decimal
     shortage_hours: Decimal
+    task_hours: Decimal
 
 
 @dataclass(frozen=True)
@@ -118,17 +119,21 @@ def analyze_workload(
 ) -> WorkloadAnalysis:
     """Összegezd az egyes határidőkig szükséges munkát és a kapacitáshiányt.
 
-    A lejárt, befejezetlen feladatok munkája a későbbi határidőkbe is
-    beleszámít. A kész feladatok kimaradnak. Az azonos határidőjű feladatok
-    egy közös összesítést kapnak; a hiány legalább nulla.
+    A lejárt, befejezetlen feladatok külön listába kerülnek, a jövőbeli
+    terhelésbe nem számítanak bele. A kész feladatok kimaradnak.
+    A task_hours az adott nap feladataié, a required_hours a kezdőnaptól
+    addig összesített munka. A hiány legalább nulla.
     """
     # Üres feladatlistánál is ellenőrizzük a konfigurációt.
     calculate_available_hours(reference_date, reference_date, daily_capacity_hours)
-    ordered = order_tasks(tasks)
+    pending = order_tasks(tasks)
+    ordered = tuple(task for task in pending if task.deadline >= reference_date)
+    overdue = tuple(task for task in pending if task.deadline < reference_date)
     required = Decimal(0)
     deadlines = []
     for deadline, group in groupby(ordered, key=lambda task: task.deadline):
-        required += sum((task.remaining_hours for task in group), Decimal(0))
+        task_hours = sum((task.remaining_hours for task in group), Decimal(0))
+        required += task_hours
         available = calculate_available_hours(
             reference_date, deadline, daily_capacity_hours
         )
@@ -137,9 +142,10 @@ def analyze_workload(
             required_hours=required,
             available_hours=available,
             shortage_hours=max(Decimal(0), required - available),
+            task_hours=task_hours,
         ))
     return WorkloadAnalysis(
         ordered_tasks=ordered,
-        overdue_tasks=tuple(task for task in ordered if task.deadline < reference_date),
+        overdue_tasks=overdue,
         deadlines=tuple(deadlines),
     )

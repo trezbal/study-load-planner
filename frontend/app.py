@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 import streamlit as st
 
 from frontend.api_client import ApiClient
+from frontend.views.planning import render as render_planning
 from frontend.views.subjects import render as render_subjects
 from frontend.views.tasks import render as render_tasks
 
@@ -31,9 +32,17 @@ def show_tasks() -> None:
     render_tasks(client)
 
 
+def show_planning() -> None:
+    """Jelenítsd meg a terheléstervezést a közös API-klienssel."""
+    render_planning(client)
+
+
 subject_page = st.Page(show_subjects, title="Tantárgyak", icon="📚", default=True)
 task_page = st.Page(show_tasks, title="Feladatok", icon="📝", url_path="feladatok")
-page = st.navigation([subject_page, task_page], position="hidden")
+planning_page = st.Page(
+    show_planning, title="Terheléstervezés", icon="📊", url_path="terheles"
+)
+page = st.navigation([subject_page, task_page, planning_page], position="hidden")
 # A menüt saját linkekkel jelenítjük meg az alkalmazás neve alatt.
 st.sidebar.title("Tanulási terheléstervező")
 st.sidebar.caption("ZH-k és beadandók")
@@ -41,4 +50,5 @@ st.sidebar.divider()
 st.sidebar.caption("Menü")
 st.sidebar.page_link(subject_page, label="Tantárgyak", icon="📚")
 st.sidebar.page_link(task_page, label="Feladatok", icon="📝")
+st.sidebar.page_link(planning_page, label="Terheléstervezés", icon="📊")
 page.run()

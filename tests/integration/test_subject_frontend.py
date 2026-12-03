@@ -33,7 +33,7 @@ def test_frontend_displays_subjects_and_refreshes(monkeypatch):
 
     assert not app.exception
     assert not app.error
-    assert len(app.sidebar.get("page_link")) == 2
+    assert len(app.sidebar.get("page_link")) == 3
     assert app.sidebar.title[0].value == "Tanulási terheléstervező"
     assert app.title[0].value == "Tantárgyak"
     assert [tab.label for tab in app.tabs] == ["Lista", "Új tantárgy", "Módosítás"]

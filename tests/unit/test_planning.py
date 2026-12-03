@@ -33,7 +33,7 @@ def test_workload_against_five_days_capacity(hours, shortage):
     assert result == WorkloadAnalysis(
         ordered_tasks=(task,),
         overdue_tasks=(),
-        deadlines=(DeadlineLoad(DEADLINE, Decimal(hours), Decimal(10), Decimal(shortage)),),
+        deadlines=(DeadlineLoad(DEADLINE, Decimal(hours), Decimal(10), Decimal(shortage), Decimal(hours)),),
     )
 
 
@@ -58,8 +58,8 @@ def test_ordering_and_analysis_preserve_inputs():
     assert first == second
 
 
-def test_overdue_work_is_carried_forward_and_equal_deadlines_are_grouped():
-    """Három lejárt óra mellé a mai két feladat öt órája is beleszámít."""
+def test_overdue_work_is_separate_and_equal_deadlines_are_grouped():
+    """A lejárt három óra kimarad; ma öt, holnapig összesen hat óra kell."""
     overdue = PlanningTask(1, date(2026, 10, 16), 3)
     tasks = [
         PlanningTask(3, REFERENCE, 3),
@@ -71,11 +71,12 @@ def test_overdue_work_is_carried_forward_and_equal_deadlines_are_grouped():
     result = analyze_workload(tasks, 2, REFERENCE)
 
     assert result.overdue_tasks == (overdue,)
+    assert [task.task_id for task in result.ordered_tasks] == [2, 3, 4]
     assert result.deadlines == (
-        DeadlineLoad(date(2026, 10, 16), Decimal(3), Decimal(0), Decimal(3)),
-        DeadlineLoad(REFERENCE, Decimal(8), Decimal(2), Decimal(6)),
-        DeadlineLoad(date(2026, 10, 18), Decimal(9), Decimal(4), Decimal(5)),
+        DeadlineLoad(REFERENCE, Decimal(5), Decimal(2), Decimal(3), Decimal(5)),
+        DeadlineLoad(date(2026, 10, 18), Decimal(6), Decimal(4), Decimal(2), Decimal(1)),
     )
+    assert analyze_workload([overdue], 2, REFERENCE) == WorkloadAnalysis((), (overdue,), ())
 
 
 @pytest.mark.parametrize("tasks", [[], [PlanningTask(1, DEADLINE, 9, is_completed=True)]])
@@ -103,7 +104,7 @@ def test_fractional_hours_have_no_binary_rounding_shortage():
     result = analyze_workload(tasks, 0.3, REFERENCE)
 
     assert result.deadlines == (
-        DeadlineLoad(REFERENCE, Decimal("0.3"), Decimal("0.3"), Decimal(0)),
+        DeadlineLoad(REFERENCE, Decimal("0.3"), Decimal("0.3"), Decimal(0), Decimal("0.3")),
     )
 
 
