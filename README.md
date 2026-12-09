@@ -10,7 +10,7 @@ Tantárgyak, ZH-k és beadandók nyilvántartása, javasolt munkasorrend és hat
 
 A helyi alkalmazás FastAPI-backendből, háromoldalas Streamlit-felületből és Dockerben futó PostgreSQL-ből áll. A tantárgyak listázhatók, felvehetők és átnevezhetők; a feladatok listázhatók, felvehetők, hátralévő idejük és készültségük módosítható. A terheléstervezés a saját API-n keresztül számol, táblázatban és diagramon mutatja a határidőnkénti munkaigényt, és külön kezeli a lejárt feladatokat.
 
-A felhős telepítés, a karbantartó program, a GitHub Actions és a dokumentált felhős cserepróba még hátravan. Napi beosztás, heti diagram, naptár és százalékos haladásjelzés nem része a jelenlegi minimumváltozatnak.
+A felhős PostgreSQL-adatbázist Renderen, Frankfurt régióban létrehoztuk, és a táblák inicializálása sikeres volt. A backend és a frontend felhős telepítése, a karbantartó program, a GitHub Actions és a dokumentált felhős cserepróba még hátravan. Napi beosztás, heti diagram, naptár és százalékos haladásjelzés nem része a jelenlegi minimumváltozatnak.
 
 - [Projektterv](PROJEKTTERV.md): funkciók, számítási szabály, adatmodell és megvalósítási sorrend.
 - [Feladatkiírás](Python_Beadandó.pdf): a beadandó eredeti követelményei.
@@ -27,7 +27,7 @@ A `backend/services/subjects.py` `create_subject(session, data)` függvénye a v
 
 Támogatott és ellenőrzött helyi környezet: macOS, Python **3.14.7**, mise és futó Docker Compose. A fejlesztői rendszerben csak az adatbázis fut konténerben; a backend és frontend a közös `.venv` környezetből indul. A teljes alkalmazás konténerizálása még nem készült el.
 
-A Python-verziót a `mise.toml`, a telepített közvetlen és közvetett függőségek verzióit a `requirements.txt` rögzíti. A `requirements.in` a közvetlen függőségek listája, a későbbi tudatos verziófrissítéshez; normál telepítéshez a rögzített `requirements.txt` használandó. Az adatbázis képe `postgres:17.6-bookworm`.
+A helyi Python-verziót a `mise.toml`, a Renderen használandó azonos verziót a `.python-version` rögzíti. Python-verzió váltásakor mindkét fájlt frissíteni kell. A telepített közvetlen és közvetett függőségek verzióit a `requirements.txt` rögzíti. A `requirements.in` a közvetlen függőségek listája, a későbbi tudatos verziófrissítéshez; normál telepítéshez a rögzített `requirements.txt` használandó. Az adatbázis képe `postgres:17.6-bookworm`.
 
 ## Első telepítés
 
@@ -97,7 +97,73 @@ python -m streamlit run frontend/app.py --server.address 127.0.0.1 --server.port
 
 ## Konfiguráció
 
-A `.env.example` csak mintabeállításokat tartalmaz. A backend a `DATABASE_URL`, a frontend a `BACKEND_URL` és `HTTP_TIMEOUT_SECONDS` értékét olvassa. A PostgreSQL-beállítások és a helyi port a Compose számára a `.env` fájlban vannak. Környezeti változók felülírhatják a helyi konfigurációt. A backend címe és a kapcsolati titkok nem kerülnek a felületre vagy a naplóba.
+A `.env.example` a helyi környezet, a `.env.render.example` a felhős adatbázis-kapcsolat titokmentes mintája. A valódi értékeket a felhasználó kézzel állítja be a Gitből kizárt `.env`, illetve `.env.render` fájlban. A backend a `DATABASE_URL`, a frontend a `BACKEND_URL` és `HTTP_TIMEOUT_SECONDS` értékét olvassa. A PostgreSQL-beállítások és a helyi port a Compose számára a `.env` fájlban vannak. Környezeti változók felülírhatják a helyi konfigurációt. A backend címe és a kapcsolati titkok nem kerülnek a felületre vagy a naplóba.
+
+## Backend telepítése Renderre
+
+A telepítési beállításokat előkészítettük; a backend felhős működését még nem ellenőriztük. A helyi `start.py` a fejlesztői komponenseket indítja. Renderen a FastAPI-backend külön Web Service-ként fog futni, a már létrehozott felhős PostgreSQL-adatbázissal.
+
+### A felhős adatbázis inicializálása
+
+Az első adatbázispéldány kézzel is létrehozható a Render felületén. PostgreSQL 17-et és Frankfurt régiót használunk. A táblák létrehozásához a helyi gépről a Render **External Database URL** kapcsolata szükséges; a Renderen futó backendhez ugyanebben a régióban az **Internal Database URL** használható. [Render kapcsolódási útmutató](https://render.com/docs/postgresql-creating-connecting)
+
+A felhős kapcsolatot a felhasználó saját gépén, a `.env.render` fájlban állítja be. Új környezetben a titokmentes mintából indulhatunk; a `-n` kapcsoló megőrzi a már meglévő fájlt:
+
+```bash
+cp -n .env.render.example .env.render
+```
+
+A helyőrzőket a felhasználó kézzel cseréli a valódi kapcsolati adatokra. A `DATABASE_URL` sémája `postgresql+psycopg://` legyen a telepített driver miatt, a TLS-t pedig az `sslmode=require` kapcsolati paraméter írja elő. A valódi `.env.render` nem kerül Gitbe, és a tartalmát nem adjuk át AI-eszköznek. A `.env.render.example` kizárólag ártalmatlan mintaértékeket tartalmaz, ezért verziókövethető.
+
+A projekt gyökeréből, a felhasználó saját termináljában futtatva:
+
+```bash
+.venv/bin/python -m dotenv \
+  -f .env.render \
+  run -- .venv/bin/python -m backend.init_db
+```
+
+Ha a titkos konfigurációt a projektmappán kívül tárolod, a `-f` után annak az elérési útját add meg. A fájl elhelyezése és a Gitből kizárás önmagában nem korlátozza az AI fájlolvasási jogosultságát.
+
+Ez a felhős beállításokkal futtatja a meglévő inicializálót: létrehozza a hiányzó `subjects` és `tasks` táblákat, és megőrzi a meglévő adatokat. Kezdőadatot nem tölt be, a helyi adatbázist nem másolja át. Sikeres kimenet: `Az inicializálás kész: a subjects és a tasks tábla létezik.`
+
+### Web Service beállításai
+
+A kódnak a GitHub-tárolóban is elérhetőnek kell lennie. A Render **New → Web Service** felületén a projekt saját tárolóját kapcsoljuk hozzá. Az alábbi értékek a [Render FastAPI-útmutatóját](https://render.com/docs/deploy-fastapi) követik a projekt mappaszerkezetéhez igazítva.
+
+| Beállítás | Érték |
+| --- | --- |
+| Name | `study-load-planner-api` |
+| Region | `Frankfurt` |
+| Branch | `main` |
+| Language / Runtime | `Python 3` |
+| Root Directory | Üresen hagyva, a tároló gyökere |
+| Instance Type | `Free` |
+| Build Command | `python -m pip install -r requirements.txt` |
+| Start Command | `python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
+| Health Check Path | `/health/db` |
+| Auto-Deploy | `Off` a szolgáltatás Settings oldalán |
+
+A Render a gyökérben lévő `.python-version` alapján Python **3.14.7**-et használ. Ha a szolgáltatásnál `PYTHON_VERSION` környezeti változó is szerepel, az elsőbbséget élvez, ezért annak is ezzel kell egyeznie. [Python-verzió beállítása](https://render.com/docs/python-version)
+
+A **Build Command** telepíti a rögzített függőségeket. A **Start Command** a `backend/main.py` fájl `app` objektumát szolgálja ki az Uvicornnal. A `0.0.0.0` a Render számára elérhető hálózati figyelést biztosítja, a `$PORT` helyére pedig a Render által megadott port kerül. A `--reload` helyi fejlesztéshez marad. [Render portbeállítások](https://render.com/docs/web-services#port-binding)
+
+A `/health/db` a backend elérhetősége mellett valódi adatbázis-lekérdezéssel ellenőrzi a kapcsolatot. A Render ezt használja a telepítés készenlétének vizsgálatához. [Állapotellenőrzés](https://render.com/docs/health-checks)
+
+Az `Off` kikapcsolja a későbbi automatikus telepítéseket. Új változatot a **Manual Deploy → Deploy latest commit** művelettel indítunk. A dokumentálandó hibás CI-próbát külön, a telepítéshez nem kapcsolt ágon végezzük majd. [Telepítések vezérlése](https://render.com/docs/deploys#configuring-auto-deploys)
+
+### Adatbázis-kapcsolat beállítása és ellenőrzés
+
+A szolgáltatás **Environment** beállításaihoz a felhasználó kézzel adja hozzá a `DATABASE_URL` változót. A Render-adatbázis **Internal Database URL** címéből induljon ki, és a sémát módosítsa `postgresql+psycopg://` értékre. A TLS-hez kerüljön a végére `?sslmode=require`; meglévő lekérdezési paramétereknél `&sslmode=require` szükséges. A valódi érték kizárólag a szolgáltató konfigurációjába kerül. [Render környezeti változók](https://render.com/docs/configure-environment-variables)
+
+Telepítés után a Render által kiosztott HTTPS-címen ellenőrizzük:
+
+1. `/health`: a backend válaszol.
+2. `/health/db`: az adatbázis-kapcsolat működik.
+3. `/docs`: elérhető az interaktív API-dokumentáció.
+4. `GET /subjects`, majd egy fiktív tantárgy felvitele `POST /subjects` hívással és visszalistázása: a felhős mentés és olvasás együtt is működik.
+
+Az üres tantárgylista helyes eredmény új adatbázisnál. A fenti ellenőrzések még elvégzendők; a telepítés sikerét és a tényleges felhős elérést ezek után dokumentáljuk.
 
 ## Jelenlegi végpontok és tesztek
 
