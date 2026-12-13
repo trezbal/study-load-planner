@@ -8,7 +8,7 @@ ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek t�
 - **Feladatok:** tantárgyhoz rendelt ZH vagy beadandó felvitele, listázása, hátralévő idejének és készültségének módosítása. A fontosság 1–5; készre jelöléskor a hátralévő idő nulla lesz.
 - **Terheléstervezés:** kezdő dátum és napi tanulási keret alapján javasolt sorrend, határidőnkénti összesítés és diagram. A lejárt feladatok külön listába kerülnek.
 
-Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A karbantartó program, a GitHub Actions és a dokumentált felhős adatbáziscsere még hátravan.
+Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. Az időzítés, a GitHub Actions és a felhős adatbáziscsere megvalósítása és igazolása még hátravan.
 
 [Projektterv](PROJEKTTERV.md) · [Feladatkiírás](Python_Beadandó.pdf)
 
@@ -20,7 +20,7 @@ Adatút: **Streamlit → FastAPI → szolgáltatásréteg → SQLAlchemy → Pos
 | --- | --- |
 | `backend/` | API-végpontok, Pydantic-sémák, ORM-modellek és feldolgozás |
 | `frontend/` | Háromoldalas Streamlit-felület, külön HTTP-klienssel |
-| `maintenance/` | A külön futó karbantartó program helye; még csak váz |
+| `maintenance/` | A Render PostgreSQL-példány állapotának és lejáratának lekérdezése |
 | `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
 | `docs/` | A későbbi részletes ellenőrzési eredmények és naplók helye |
 
@@ -135,7 +135,7 @@ python -m pytest
 
 A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket; több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
 
-**Még elkészítendő:** a karbantartás hibaeseteinek tesztjei és a GitHub Actions workflow. A CI ugyanazt a tesztcsomagot futtatja majd. Ide kerül egy külön, telepítéshez nem kapcsolt ágon előidézett hibához tartozó sikertelen és javított CI-futás linkje, a tünet, ok, javítás és ellenőrzés rövid leírásával.
+A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibák kezelését. A mentési és cserehibák tesztjei, valamint a GitHub Actions workflow még hátravannak. A CI ugyanazt a tesztcsomagot futtatja majd. Ide kerül a sikertelen és a javított CI-futás linkje, a tünet, az ok, a javítás és az ellenőrzés eredménye.
 
 ## Felhős telepítés
 
@@ -185,7 +185,11 @@ További telepítési források: [FastAPI Renderen](https://render.com/docs/depl
 
 ## Karbantartás
 
-**Még nincs megvalósítva.** A külön vezérlőprogram időzített, aszinkron szolgáltatói állapotellenőrzést és engedélyezett adatbáziscserét végez majd: írások leállítása → végső mentés → új példány → visszaállítás és tartalmi ellenőrzés → backend átállítása és próbaírás. Egy ingyenes példány kvótájánál a törlést ellenőrzött próbavisszaállításnak és konkrét engedélynek kell megelőznie.
+Az egyszeri ellenőrzéshez a helyi `.env.render` fájlban állítsd be a `RENDER_POSTGRES_ID` azonosítót és a `RENDER_API_KEY` kulcsot. A [Render API-kulcshoz](https://render.com/docs/api-keys) elegendő a **Postgres instances → Read** jogosultság. A projekt gyökeréből futtasd a `.venv/bin/python -m maintenance` parancsot.
+
+A program aszinkron GET kéréssel lekéri az [adatbázispéldány](https://api-docs.render.com/reference/retrieve-postgres) állapotát és az elérhető lejárati időt. Az eredményt a konzolra naplózza, a lejáratot UTC-ben jelzi. Átmeneti hibánál legfeljebb háromszor próbálkozik. A parancs nem módosít adatokat vagy felhős erőforrásokat.
+
+Az időzítés és az engedélyezett adatbáziscsere még fejlesztés alatt áll. Egy ingyenes példány kvótájánál a törlést ellenőrzött próbavisszaállításnak és konkrét engedélynek kell megelőznie.
 
 Elkészülte után itt dokumentáljuk az indítást, időzítést, hitelesített engedélyezést, mentési formátumot és tárolási helyet, valamint a megszakított futás folytatását. A `start.py` a karbantartó ellenőrzéssel is bővül. A tényleges felhős cserepróba titokmentes naplója és eredménye a `docs/` mappából lesz hivatkozva.
 
