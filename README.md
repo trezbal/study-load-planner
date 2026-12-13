@@ -8,7 +8,7 @@ ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek t�
 - **Feladatok:** tantárgyhoz rendelt ZH vagy beadandó felvitele, listázása, hátralévő idejének és készültségének módosítása. A fontosság 1–5; készre jelöléskor a hátralévő idő nulla lesz.
 - **Terheléstervezés:** kezdő dátum és napi tanulási keret alapján javasolt sorrend, határidőnkénti összesítés és diagram. A lejárt feladatok külön listába kerülnek.
 
-A helyi alkalmazás működik. A Render PostgreSQL-adatbázis Frankfurt régióban létrejött, a táblák inicializálása sikeres volt. **Még hátravan:** a backend és frontend felhős telepítése, a karbantartó program, a GitHub Actions és a dokumentált felhős adatbáziscsere.
+Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A karbantartó program, a GitHub Actions és a dokumentált felhős adatbáziscsere még hátravan.
 
 [Projektterv](PROJEKTTERV.md) · [Feladatkiírás](Python_Beadandó.pdf)
 
@@ -139,7 +139,11 @@ A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokk
 
 ## Felhős telepítés
 
-**Felhős elérések:** a backend és a frontend még nincs telepítve; a működő URL-ek és ellenőrzési eredmények később kerülnek ide.
+| Komponens | Felhős elérés |
+| --- | --- |
+| Frontend | [Tanulási terheléstervező](https://study-load-planner-gnno3fxa4xebnqfrbyfngd.streamlit.app/) |
+| Backend | [study-load-planner-api.onrender.com](https://study-load-planner-api.onrender.com) |
+| API-dokumentáció | [Interaktív API-dokumentáció](https://study-load-planner-api.onrender.com/docs) |
 
 A gépről végzett inicializáláshoz a Render **External Database URL**, a vele azonos régióban futó backendhez az **Internal Database URL** szükséges. A sémát `postgresql+psycopg://` értékre állítjuk, és `sslmode=require` paramétert használunk (`?`, meglévő paramétereknél `&` után). [Kapcsolódási útmutató](https://render.com/docs/postgresql-creating-connecting)
 
@@ -164,7 +168,16 @@ A GitHub-tárolóhoz kapcsolt Render **Web Service** beállításai:
 | Health Check Path | `/health/db` |
 | Auto-Deploy | `Off`; később `Manual Deploy → Deploy latest commit` |
 
-A `DATABASE_URL` valódi értékét kézzel, a Render **Environment** beállításaiban adjuk meg. Telepítés után a `/health`, `/health/db`, `/docs`, majd egy fiktív tantárgy mentése és visszalistázása igazolja a működést. A Streamlit Community Cloudra kerülő frontend a telepített backend címét fogja használni.
+A `DATABASE_URL` valódi értékét kézzel, a Render **Environment** beállításaiban adjuk meg.
+
+A **Streamlit Community Cloud** telepítéséhez válaszd a `trezbal/study-load-planner` tároló `main` ágát, a `frontend/app.py` belépési pontot és a Python 3.14-et. Az **Advanced settings → Secrets** mezőben add meg a backend címét és az indítási késleltetéshez igazított időkorlátot.
+
+```toml
+BACKEND_URL = "https://study-load-planner-api.onrender.com"
+HTTP_TIMEOUT_SECONDS = "90"
+```
+
+**Ellenőrzés.** 2026. december 11-én a `/health`, `/health/db`, `/subjects`, `/tasks` és `/openapi.json` végpont `200` választ adott. Egy fiktív tantárgy mentése és visszalistázása az API-n keresztül sikerült. December 12-én a felhős frontend is betöltődött. A teljes adatút ellenőrzéséhez a **Tantárgyak → Lista** nézetben keresd meg az API-n keresztül felvett tantárgyat.
 
 A Render Free backend 15 perc inaktivitás után leállhat, az újraindulás körülbelül egy perc. A helyi fájlrendszere nem tartós. Az ingyenes PostgreSQL 30 nap után elérhetetlenné válik, és munkaterületenként egy aktív ingyenes példány engedett. A bemutató előtt az alkalmazást el kell indítani. [Render csomagkorlátok](https://render.com/docs/free)
 
