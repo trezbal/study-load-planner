@@ -1,0 +1,29 @@
+"""A helyi karbantartó beállításai a környezetből vagy a .env.render fájlból."""
+
+from pathlib import Path
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class MaintenanceSettings(BaseSettings):
+    """A Render adatbázis állapotának lekérdezéséhez szükséges adatok."""
+
+    render_api_key: SecretStr = Field(repr=False)
+    render_postgres_id: str = Field(pattern=r"^dpg-[a-z0-9]+(-[a-z0-9]+)*$")
+
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parents[1] / ".env.render",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    @field_validator("render_api_key")
+    @classmethod
+    def validate_api_key(cls, value: SecretStr) -> SecretStr:
+        """A kulcsot csak a Render tudja hitelesíteni, itt a formátumát nézzük."""
+        key = value.get_secret_value()
+        if not key or any(char.isspace() for char in key):
+            raise ValueError("Az API-kulcs üres vagy szóközt tartalmaz.")
+        return value
