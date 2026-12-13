@@ -5,7 +5,7 @@ from datetime import date
 import httpx
 import streamlit as st
 
-from frontend.api_client import ApiClient
+from frontend.api_client import MAINTENANCE_MESSAGE, ApiClient, is_maintenance
 
 
 def render_create_form(client: ApiClient) -> None:
@@ -92,7 +92,9 @@ def render_create_form(client: ApiClient) -> None:
     try:
         client.create_task(data)
     except httpx.HTTPStatusError as error:
-        if error.response.status_code == 404:
+        if is_maintenance(error):
+            st.error(MAINTENANCE_MESSAGE)
+        elif error.response.status_code == 404:
             st.error("A kiválasztott tantárgy nem található. Frissítsd az oldalt.")
         elif error.response.status_code == 422:
             st.error("A megadott adatok hibásak. Ellenőrizd az űrlap mezőit.")
@@ -160,7 +162,9 @@ def render_update_form(
             "is_completed": is_completed,
         })
     except httpx.HTTPStatusError as error:
-        if error.response.status_code == 404:
+        if is_maintenance(error):
+            st.error(MAINTENANCE_MESSAGE)
+        elif error.response.status_code == 404:
             st.error("A feladat nem található. Frissítsd a listát.")
         elif error.response.status_code == 422:
             st.error("A megadott adatok hibásak. Ellenőrizd az űrlap mezőit.")

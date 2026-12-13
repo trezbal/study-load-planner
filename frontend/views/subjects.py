@@ -3,7 +3,7 @@
 import httpx
 import streamlit as st
 
-from frontend.api_client import ApiClient
+from frontend.api_client import MAINTENANCE_MESSAGE, ApiClient, is_maintenance
 
 
 def render_create_form(client: ApiClient) -> None:
@@ -27,7 +27,9 @@ def render_create_form(client: ApiClient) -> None:
     try:
         client.create_subject(name)
     except httpx.HTTPStatusError as error:
-        if error.response.status_code == 422:
+        if is_maintenance(error):
+            st.error(MAINTENANCE_MESSAGE)
+        elif error.response.status_code == 422:
             st.error("A tantárgy neve 1–200 karakter hosszú lehet.")
         else:
             st.error("A tantárgy jelenleg nem menthető. Próbáld újra később.")
@@ -82,7 +84,9 @@ def render_update_form(client: ApiClient, subjects: list[dict[str, int | str]]) 
     try:
         client.update_subject(subject_id, name)
     except httpx.HTTPStatusError as error:
-        if error.response.status_code == 404:
+        if is_maintenance(error):
+            st.error(MAINTENANCE_MESSAGE)
+        elif error.response.status_code == 404:
             st.error("A tantárgy nem található. Frissítsd a listát.")
         elif error.response.status_code == 422:
             st.error("A tantárgy neve 1–200 karakter hosszú lehet.")

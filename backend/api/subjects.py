@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import get_session
+from backend.maintenance import WriteSession
 from backend.models.subject import Subject
 from backend.schemas.subject import SubjectCreate, SubjectRead, SubjectUpdate
 from backend.services.subjects import create_subject, list_subjects, update_subject
@@ -32,7 +33,7 @@ def get_subjects(
 @router.post("", response_model=SubjectRead, status_code=201)
 def post_subject(
     data: SubjectCreate,
-    session: Annotated[Session, Depends(get_session)],
+    session: WriteSession,
 ) -> Subject:
     """Mentsd a validált tantárgyat, és add vissza a kiosztott azonosítót is."""
     try:
@@ -48,7 +49,7 @@ def post_subject(
 def patch_subject(
     subject_id: Annotated[int, Path(gt=0)],
     data: SubjectUpdate,
-    session: Annotated[Session, Depends(get_session)],
+    session: WriteSession,
 ) -> Subject:
     """Nevezd át az azonosítóval megadott tantárgyat."""
     try:

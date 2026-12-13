@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import get_session
+from backend.maintenance import WriteSession
 from backend.models.task import Task
 from backend.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from backend.services.task import (
@@ -37,7 +38,7 @@ def get_tasks(
 @router.post("", response_model=TaskRead, status_code=201)
 def post_task(
     data: TaskCreate,
-    session: Annotated[Session, Depends(get_session)],
+    session: WriteSession,
 ) -> TaskRead:
     """Mentsd a feladatot a megadott tantárgyhoz."""
     try:
@@ -56,7 +57,7 @@ def post_task(
 def patch_task(
     task_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
     data: TaskUpdate,
-    session: Annotated[Session, Depends(get_session)],
+    session: WriteSession,
 ) -> Task:
     """Módosítsd a feladat készültségét vagy hátralévő munkaidejét."""
     try:

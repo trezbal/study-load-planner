@@ -2,6 +2,14 @@
 
 import httpx
 
+MAINTENANCE_MESSAGE = "Az alkalmazás karbantartás alatt áll. Próbáld újra később."
+
+
+def is_maintenance(error: httpx.HTTPStatusError) -> bool:
+    """A többi 503-as hiba továbbra is a saját hibaüzenetét kapja."""
+    response = error.response
+    return response.status_code == 503 and response.headers.get("X-Maintenance-Mode") == "true"
+
 
 class ApiClient:
     """Időkorlátos kérések a saját REST API-hoz."""

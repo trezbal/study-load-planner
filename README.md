@@ -87,6 +87,7 @@ PyCharmban a projekt interpretere a `.venv/bin/python` legyen.
 | Beállítás | Feladat |
 | --- | --- |
 | `DATABASE_URL` | A backend adatbázis-kapcsolata |
+| `MAINTENANCE_MODE` | A backend írástiltása, alapértelmezésben `false` |
 | `BACKEND_URL` | A frontend által hívott API címe |
 | `HTTP_TIMEOUT_SECONDS` | A frontend HTTP-kéréseinek időkorlátja |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | A helyi Docker-adatbázis beállításai |
@@ -198,13 +199,21 @@ Az ütemező az előző ellenőrzés végétől vár `CHECK_INTERVAL_SECONDS` m�
 
 A program aszinkron GET kéréssel lekéri az [adatbázispéldány](https://api-docs.render.com/reference/retrieve-postgres) állapotát és a lejáratot, ha elérhető. Az eredményt a konzolra naplózza, a lejáratot UTC-ben jelzi. Átmeneti hibánál ellenőrzésenként legfeljebb háromszor próbálkozik, majd az ütemező a következő időpontban folytatja. Hitelesítési vagy jogosultsági hibánál leáll.
 
+### Karbantartási mód
+
+Helyi próbához állítsd le a futó alkalmazást, majd indítsd a `MAINTENANCE_MODE=true mise run start` paranccsal. A [helyi felületen](http://127.0.0.1:8501) próbálj menteni egy tantárgyat. A felület jelzi a karbantartást és megőrzi a beírt nevet. A tantárgyak és feladatok POST és PATCH végpontjai `503` választ adnak `X-Maintenance-Mode: true` fejléccel. A listázás, az állapotellenőrzés és a `POST /planning/analyze` továbbra is használható.
+
+A próbát a `Ctrl+C` után a szokásos `mise run start` paranccsal zárhatod le. A tartós beállítás helye a backend helyi `.env` fájlja vagy a Render szolgáltatás környezete. A változtatás a backend újraindításakor lép életbe. A helyi próba a felhős backend írásait nem tiltja le.
+
+Az író API-kérések [megosztott PostgreSQL-zárat](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS) tartanak a tranzakció végéig. A mentés külön tranzakcióban legfeljebb 15 másodpercig vár a kizárólagos zárra. Ha nem kapja meg, leáll. A pillanatképet a várakozás után olvassa be.
+
 ### Mentés és helyi próba
 
 A mentéshez a `.env.render` fájlban a forrás `RENDER_POSTGRES_ID` azonosítója és a külső, TLS-t használó `DATABASE_URL` szükséges. A program egyetlen, csak olvasó tranzakcióban exportálja a `subjects` és a `tasks` táblát. A Gitből kizárt `backups/` mappában mentésenként külön könyvtár készül. A `backup.json` tartalmazza a forrás azonosítóját, az UTC-időpontot, a rekordokat és az ellenőrző számítást. A `backup.sha256` fájlt őrizd meg mellette. A mentés titkosítatlan alkalmazásadatokat tartalmaz, kezeld bizalmasan.
 
 A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `postgres:17.6-bookworm` konténerben létrehozza a sémát, visszatölti az adatokat és beállítja az azonosítók számlálóit. Összeveti az összes rekordot, a kapcsolatokat és a terhelést a mentés UTC-napjával és napi 2 órával. Az új azonosítókat próbabeszúrással ellenőrzi. A végén a próbakonténer megszűnik, a mentés megmarad. A fejlesztői adatbázis változatlan.
 
-A mentés idején az alkalmazás tovább írhat, így a későbbi változások már kimaradhatnak. A példánycseréhez még szükséges az írástiltás utáni végső mentés, annak ellenőrzött próbavisszaállítása és a konkrét forrás törlési engedélye. A felhős cserepróba még hátravan.
+A `--backup` önmagában nem kapcsolja be az írástiltást. Példánycsere előtt a felhős backenden is be kell kapcsolni a karbantartási módot, és meg kell várni a korábbi példány leállását. A végső mentés csak ezután készülhet. Az automatikus Render-átállítás és a felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 

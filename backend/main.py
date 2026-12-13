@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from backend.config import get_settings
 from backend.database import get_engine, get_session
 from backend.api.subjects import router as subjects_router
 from backend.api.task import router as task_router
@@ -31,10 +32,13 @@ async def lifespan(app: FastAPI):
     """Szabadítsd fel az adatbáziskapcsolatokat leállításkor."""
     configure_logging()
     logger.info("Backend elindult.")
+    if get_settings().maintenance_mode:
+        logger.warning("Karbantartási mód aktív. A tantárgyak és a feladatok írása tiltott.")
     yield
     if get_engine.cache_info().currsize:
         get_engine().dispose()
         get_engine.cache_clear()
+    get_settings.cache_clear()
     logger.info("Backend leállt.")
 
 

@@ -171,7 +171,7 @@ def test_frontend_creates_task_and_updates_list(monkeypatch):
     assert len(requests) == 1
 
 
-@pytest.mark.parametrize("failure", ["empty-title", "http-error", "timeout"])
+@pytest.mark.parametrize("failure", ["empty-title", "http-error", "timeout", "maintenance"])
 def test_frontend_handles_failed_task_creation(monkeypatch, failure):
     requests = []
 
@@ -182,6 +182,8 @@ def test_frontend_handles_failed_task_creation(monkeypatch, failure):
     def fake_post(url, *, json, timeout):
         requests.append(json)
         request = httpx.Request("POST", url)
+        if failure == "maintenance":
+            return httpx.Response(503, headers={"X-Maintenance-Mode": "true"}, request=request)
         if failure == "timeout":
             raise httpx.ReadTimeout("private-connection-details", request=request)
         return httpx.Response(503, text="private-connection-details", request=request)
@@ -204,6 +206,8 @@ def test_frontend_handles_failed_task_creation(monkeypatch, failure):
     assert app.selectbox(key="task_create_type").value == "beadando"
     assert app.number_input(key="task_create_hours").value == 2.5
     assert app.number_input(key="task_create_importance").value == 5
+    if failure == "maintenance":
+        assert app.error[0].value == "Az alkalmazás karbantartás alatt áll. Próbáld újra később."
     if failure == "empty-title":
         assert requests == []
         assert app.error[0].value == "Add meg a feladat címét."
@@ -295,7 +299,7 @@ def test_frontend_updates_selected_task_and_refreshes_list(monkeypatch, hours, c
     ]
 
 
-@pytest.mark.parametrize("failure", [404, 503, "timeout"])
+@pytest.mark.parametrize("failure", [404, 503, "timeout", "maintenance"])
 def test_frontend_preserves_changes_when_task_update_fails(monkeypatch, failure):
     task = {
         "id": 4, "subject_id": 2, "subject_name": "Programozás",
@@ -311,6 +315,8 @@ def test_frontend_preserves_changes_when_task_update_fails(monkeypatch, failure)
     def fake_patch(url, *, json, timeout):
         requests.append(json)
         request = httpx.Request("PATCH", url)
+        if failure == "maintenance":
+            return httpx.Response(503, headers={"X-Maintenance-Mode": "true"}, request=request)
         if failure == "timeout":
             raise httpx.ReadTimeout("private-connection-details", request=request)
         return httpx.Response(failure, text="private-connection-details", request=request)
@@ -325,6 +331,8 @@ def test_frontend_preserves_changes_when_task_update_fails(monkeypatch, failure)
     assert not app.exception
     assert not app.success
     assert len(app.tabs[2].error) == 1
+    if failure == "maintenance":
+        assert app.error[0].value == "Az alkalmazás karbantartás alatt áll. Próbáld újra később."
     assert "private-connection-details" not in app.error[0].value
     assert app.number_input(key="task_update_hours_4").value == 1.25
     assert app.checkbox(key="task_update_completed_4").value is True

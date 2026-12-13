@@ -1,11 +1,13 @@
 """A hibás mentést adatbázis-kapcsolat nélkül is fel kell ismerni."""
 
 from hashlib import sha256
+from unittest.mock import Mock
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy.exc import OperationalError
 
-from maintenance.backup import BackupError, load_backup, render_source_url
+from maintenance.backup import BackupError, create_backup, load_backup, render_source_url
 from maintenance.config import BackupSettings
 
 
@@ -50,3 +52,14 @@ def test_unusable_backup_is_rejected(tmp_path, case):
 
     with pytest.raises(BackupError):
         load_backup(path)
+
+
+def test_backup_stops_if_pending_writes_do_not_finish(tmp_path, monkeypatch):
+    source = Mock()
+    source.dialect.name = "postgresql"
+    timeout = OperationalError("lock", {}, TimeoutError())
+    monkeypatch.setattr("maintenance.backup.wait_for_writes", Mock(side_effect=timeout))
+
+    with pytest.raises(BackupError, match="írások befejezését"):
+        create_backup(source, "dpg-test-a", tmp_path)
+    assert not list(tmp_path.iterdir())

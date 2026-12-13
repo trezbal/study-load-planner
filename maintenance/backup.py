@@ -10,10 +10,11 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
 from sqlalchemy import Engine, create_engine, insert, select, text
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import Base
+from backend.maintenance import wait_for_writes
 from backend.models.subject import Subject
 from backend.models.task import Task, TaskType
 from backend.schemas.planning import PlanningRequest, PlanningResponse
@@ -127,6 +128,15 @@ def backup_render(settings: BackupSettings) -> Path:
 
 def create_backup(source: Engine, source_id: str, directory: Path = BACKUP_DIR) -> Path:
     """Készíts külön mentést úgy, hogy a korábbi fájlok megmaradjanak."""
+    if source.dialect.name == "postgresql":
+        # A mentés pillanatképe csak a függőben lévő írások után jöjjön létre.
+        try:
+            wait_for_writes(source)
+        except SQLAlchemyError:
+            raise BackupError(
+                "A mentés leállt. Nem sikerült ellenőrizni az írások befejezését. "
+                "Ellenőrizd az adatbázis-kapcsolatot és a folyamatban lévő írásokat."
+            ) from None
     created_at = datetime.now(UTC)
     planning = PlanningRequest(
         reference_date=created_at.date(), daily_capacity_hours=Decimal(2)

@@ -125,8 +125,10 @@ def test_frontend_creates_subject_and_updates_list(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("name", ["   ", "Programozás"])
-def test_frontend_preserves_input_when_subject_cannot_be_saved(monkeypatch, name):
+@pytest.mark.parametrize(
+    ("name", "maintenance"), [("   ", False), ("Programozás", False), ("Programozás", True)]
+)
+def test_frontend_preserves_input_when_subject_cannot_be_saved(monkeypatch, name, maintenance):
     requests = []
 
     def fake_get(url, *, timeout):
@@ -135,7 +137,8 @@ def test_frontend_preserves_input_when_subject_cannot_be_saved(monkeypatch, name
     def fake_post(url, *, json, timeout):
         requests.append(json)
         return httpx.Response(
-            503, text="private-connection-details", request=httpx.Request("POST", url)
+            503, text="private-connection-details", request=httpx.Request("POST", url),
+            headers={"X-Maintenance-Mode": "true"} if maintenance else {},
         )
 
     monkeypatch.setattr(httpx, "get", fake_get)
@@ -150,7 +153,10 @@ def test_frontend_preserves_input_when_subject_cannot_be_saved(monkeypatch, name
     assert app.text_input[0].value == name
     if name.strip():
         assert requests == [{"name": name}]
-        assert app.error[0].value == "A tantárgy jelenleg nem menthető. Próbáld újra később."
+        if maintenance:
+            assert app.error[0].value == "Az alkalmazás karbantartás alatt áll. Próbáld újra később."
+        else:
+            assert app.error[0].value == "A tantárgy jelenleg nem menthető. Próbáld újra később."
     else:
         assert requests == []
         assert app.error[0].value == "Add meg a tantárgy nevét."
@@ -215,6 +221,7 @@ def test_frontend_updates_selected_subject_and_refreshes_list(monkeypatch):
         ("   ", None, "Add meg a tantárgy nevét."),
         ("Új név", 404, "A tantárgy nem található. Frissítsd a listát."),
         ("Új név", 503, "A tantárgy jelenleg nem módosítható. Próbáld újra később."),
+        ("Új név", "maintenance", "Az alkalmazás karbantartás alatt áll. Próbáld újra később."),
         (
             "Új név", "timeout",
             "A módosítás eredménye nem ellenőrizhető. Frissítsd a listát.",
@@ -231,6 +238,8 @@ def test_frontend_handles_failed_subject_update(monkeypatch, name, failure, mess
     def fake_patch(url, *, json, timeout):
         requests.append(json)
         request = httpx.Request("PATCH", url)
+        if failure == "maintenance":
+            return httpx.Response(503, headers={"X-Maintenance-Mode": "true"}, request=request)
         if failure == "timeout":
             raise httpx.ReadTimeout("private-connection-details", request=request)
         return httpx.Response(failure, text="private-connection-details", request=request)
