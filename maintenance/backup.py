@@ -1,0 +1,193 @@
+"""A két alkalmazástábla mentése, visszaállítása és tartalmi ellenőrzése."""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+from tempfile import mkdtemp
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from sqlalchemy import Engine, create_engine, insert, select, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
+from sqlalchemy.orm import Session
+
+from backend.database import Base
+from backend.models.subject import Subject
+from backend.models.task import Task, TaskType
+from backend.schemas.planning import PlanningRequest, PlanningResponse
+from backend.schemas.subject import SubjectRead
+from backend.services.planning_service import PlanningService
+from maintenance.config import BackupSettings
+
+BACKUP_DIR = Path(__file__).resolve().parents[1] / "backups"
+
+
+class BackupError(Exception):
+    """Titkok és rekordadatok nélkül megjeleníthető karbantartási hiba."""
+
+
+class SavedTask(BaseModel):
+    """A tasks tábla tárolt mezői, az API-ban hozzáadott tantárgynév nélkül."""
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: int
+    subject_id: int
+    title: str
+    task_type: TaskType
+    deadline: date
+    remaining_hours: Decimal
+    importance: int
+    is_completed: bool
+
+
+class Contents(BaseModel):
+    """Az azonosító szerint rendezett rekordok és az ellenőrző számítás."""
+
+    subjects: list[SubjectRead]
+    tasks: list[SavedTask]
+    analysis: PlanningResponse
+
+
+class Backup(BaseModel):
+    """A visszaállításhoz szükséges adatok és a mentés eredete."""
+
+    version: Literal[1]
+    source_id: str
+    created_at: AwareDatetime
+    planning: PlanningRequest
+    contents: Contents
+
+
+def read_contents(session: Session, planning: PlanningRequest) -> Contents:
+    """Ugyanazt a lekérdezést és terhelésszámítást használd mindkét oldalon."""
+    subjects = session.scalars(select(Subject).order_by(Subject.id))
+    saved_subjects = [SubjectRead.model_validate(row) for row in subjects]
+    tasks = session.scalars(select(Task).order_by(Task.id))
+    saved_tasks = [SavedTask.model_validate(row) for row in tasks]
+    subject_ids = {row.id for row in saved_subjects}
+    if any(task.subject_id not in subject_ids for task in saved_tasks):
+        raise BackupError("Egy feladat nem létező tantárgyhoz tartozik.")
+
+    analysis = PlanningService(session).analyze(
+        planning.daily_capacity_hours, planning.reference_date
+    )
+    return Contents(
+        subjects=saved_subjects,
+        tasks=saved_tasks,
+        analysis=PlanningResponse.model_validate(analysis),
+    )
+
+
+def render_source_url(settings: BackupSettings) -> URL:
+    """Ellenőrizd a forrást, és a Render alapértelmezett címéhez is használj TLS-t."""
+    try:
+        url = make_url(settings.database_url.get_secret_value().strip())
+    except (ArgumentError, ValueError):
+        raise BackupError("A DATABASE_URL formátuma hibás.") from None
+
+    if url.drivername in {"postgres", "postgresql"}:
+        url = url.set(drivername="postgresql+psycopg")
+    elif url.drivername != "postgresql+psycopg":
+        raise BackupError("A DATABASE_URL eleje postgresql+psycopg:// legyen.")
+
+    if "host" in url.query or "hostaddr" in url.query:
+        raise BackupError("A DATABASE_URL ne tartalmazzon külön host vagy hostaddr paramétert.")
+    if not url.host or not url.host.lower().endswith(".render.com"):
+        raise BackupError(
+            "A DATABASE_URL nem a Render teljes külső címe. Használd az External Database URL-t. "
+            "A terminálban beállított DATABASE_URL felülírhatja a .env.render értékét."
+        )
+    if url.host.lower().split(".")[0] != settings.render_postgres_id:
+        raise BackupError(
+            "A DATABASE_URL gépnevének első része eltér a RENDER_POSTGRES_ID értékétől. "
+            "Ellenőrizd, hogy mindkét adat ugyanahhoz a példányhoz tartozik-e."
+        )
+    if "sslmode" not in url.query:
+        url = url.update_query_dict({"sslmode": "require"})
+    elif url.query["sslmode"] not in {"require", "verify-ca", "verify-full"}:
+        raise BackupError("A DATABASE_URL TLS-beállítása hibás. Használj sslmode=require értéket.")
+    return url
+
+
+def backup_render(settings: BackupSettings) -> Path:
+    """A kiválasztott Render-adatbázisból csak olvasó tranzakcióval ments."""
+    source = create_engine(
+        render_source_url(settings),
+        hide_parameters=True,
+        connect_args={"connect_timeout": 10, "options": "-c statement_timeout=30000"},
+    )
+    try:
+        return create_backup(source, settings.render_postgres_id)
+    finally:
+        source.dispose()
+
+
+def create_backup(source: Engine, source_id: str, directory: Path = BACKUP_DIR) -> Path:
+    """Készíts külön mentést úgy, hogy a korábbi fájlok megmaradjanak."""
+    created_at = datetime.now(UTC)
+    planning = PlanningRequest(
+        reference_date=created_at.date(), daily_capacity_hours=Decimal(2)
+    )
+    with Session(source) as session:
+        if source.dialect.name == "postgresql":
+            # Minden SELECT ugyanazt az állapotot lássa párhuzamos módosításkor is.
+            session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        backup = Backup(
+            version=1,
+            source_id=source_id,
+            created_at=created_at,
+            planning=planning,
+            contents=read_contents(session, planning),
+        )
+
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = Path(mkdtemp(prefix=created_at.strftime("%Y%m%dT%H%M%SZ-"), dir=directory))
+    path = folder / "backup.json"
+    data = backup.model_dump_json(indent=2).encode("utf-8")
+    path.write_bytes(data)
+    path.with_suffix(".sha256").write_text(sha256(data).hexdigest(), encoding="ascii")
+    return path
+
+
+def load_backup(path: Path) -> Backup:
+    """A hiányos vagy sérült mentést még az adatbázis módosítása előtt utasítsd el."""
+    try:
+        data = path.read_bytes()
+        checksum = path.with_suffix(".sha256").read_text(encoding="ascii").strip()
+        if sha256(data).hexdigest() != checksum:
+            raise BackupError("A mentés ellenőrzőösszege hibás.")
+        return Backup.model_validate_json(data)
+    except (OSError, UnicodeError, ValidationError):
+        raise BackupError("A mentés hiányos, olvashatatlan vagy hibás formátumú.") from None
+
+
+def restore_backup(target: Engine, backup: Backup) -> None:
+    """Üres célba tölts, és csak egyező tartalom és számítás esetén véglegesíts."""
+    with Session(target) as session, session.begin():
+        Base.metadata.create_all(
+            session.connection(), tables=[Subject.__table__, Task.__table__]
+        )
+        for model in (Subject, Task):
+            if session.scalar(select(model.id).limit(1)) is not None:
+                raise BackupError("A célban már vannak adatok. A visszaállítás leállt.")
+
+        contents = backup.contents
+        if contents.subjects:
+            session.execute(insert(Subject), [row.model_dump() for row in contents.subjects])
+        if contents.tasks:
+            session.execute(insert(Task), [row.model_dump() for row in contents.tasks])
+
+        if read_contents(session, backup.planning) != contents:
+            raise BackupError("A visszaállított adatok vagy a terhelésszámítás eltérnek.")
+
+        if target.dialect.name == "postgresql":
+            # Explicit ID-k beszúrásakor a PostgreSQL számlálói nem lépnek előre.
+            for table, rows in (("subjects", contents.subjects), ("tasks", contents.tasks)):
+                next_id = max((row.id for row in rows), default=0) + 1
+                session.execute(
+                    text("SELECT setval(pg_get_serial_sequence(:table, 'id'), :next_id, false)"),
+                    {"table": table, "next_id": next_id},
+                )

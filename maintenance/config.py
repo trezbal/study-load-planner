@@ -6,12 +6,10 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class MaintenanceSettings(BaseSettings):
-    """A Render adatbázis állapotának lekérdezéséhez szükséges adatok."""
+class RenderSettings(BaseSettings):
+    """A karbantartó műveletek közös konfigurációja."""
 
-    render_api_key: SecretStr = Field(repr=False)
     render_postgres_id: str = Field(pattern=r"^dpg-[a-z0-9]+(-[a-z0-9]+)*$")
-    check_interval_seconds: int = Field(default=3600, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[1] / ".env.render",
@@ -19,6 +17,19 @@ class MaintenanceSettings(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+
+
+class BackupSettings(RenderSettings):
+    """A mentéshez a PostgreSQL külső kapcsolata szükséges."""
+
+    database_url: SecretStr = Field(repr=False)
+
+
+class MaintenanceSettings(RenderSettings):
+    """A Render adatbázis állapotának lekérdezéséhez szükséges adatok."""
+
+    render_api_key: SecretStr = Field(repr=False)
+    check_interval_seconds: int = Field(default=3600, gt=0)
 
     @field_validator("render_api_key")
     @classmethod

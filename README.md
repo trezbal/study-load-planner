@@ -20,7 +20,7 @@ Adatút: **Streamlit → FastAPI → szolgáltatásréteg → SQLAlchemy → Pos
 | --- | --- |
 | `backend/` | API-végpontok, Pydantic-sémák, ORM-modellek és feldolgozás |
 | `frontend/` | Háromoldalas Streamlit-felület, külön HTTP-klienssel |
-| `maintenance/` | A Render PostgreSQL-példány állapotának és lejáratának lekérdezése |
+| `maintenance/` | Időzített Render-ellenőrzés, adatmentés és helyi próbavisszaállítás |
 | `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
 | `docs/` | A későbbi részletes ellenőrzési eredmények és naplók helye |
 
@@ -135,7 +135,7 @@ python -m pytest
 
 A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket; több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
 
-A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibák kezelését. A mentési és cserehibák tesztjei, valamint a GitHub Actions workflow még hátravannak. A CI ugyanazt a tesztcsomagot futtatja majd. Ide kerül a sikertelen és a javított CI-futás linkje, a tünet, az ok, a javítás és az ellenőrzés eredménye.
+A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják. A félbeszakadt példánycsere tesztje és a GitHub Actions még hátravan. A CI ugyanezt a tesztcsomagot futtatja majd.
 
 ## Felhős telepítés
 
@@ -185,18 +185,26 @@ További telepítési források: [FastAPI Renderen](https://render.com/docs/depl
 
 ## Karbantartás
 
-A helyi `.env.render` fájlban állítsd be a `RENDER_POSTGRES_ID` azonosítót és a `RENDER_API_KEY` kulcsot. A [Render API-kulcshoz](https://render.com/docs/api-keys) elegendő a **Postgres instances → Read** jogosultság.
+Az állapotlekérdezéshez a helyi `.env.render` fájlban állítsd be a `RENDER_POSTGRES_ID` azonosítót és a `RENDER_API_KEY` kulcsot. A [Render API-kulcshoz](https://render.com/docs/api-keys) elegendő a **Postgres instances → Read** jogosultság.
 
 | Parancs a projekt gyökeréből | Működés |
 | --- | --- |
 | `.venv/bin/python -m maintenance` | Egyetlen ellenőrzés, majd kilépés |
 | `.venv/bin/python -m maintenance --watch` | Azonnali ellenőrzés, majd ismétlés a `Ctrl+C` leállításig |
+| `.venv/bin/python -m maintenance --backup` | Mentés a Render-adatbázisból, majd helyi próbavisszaállítás |
+| `.venv/bin/python -m maintenance --test-restore FÁJL` | Meglévő mentés újabb helyi próbája felhős kapcsolat nélkül. A `FÁJL` helyére a kiírt `backup.json` útvonalát írd. |
 
 Az ütemező az előző ellenőrzés végétől vár `CHECK_INTERVAL_SECONDS` másodpercet. Az alapérték 3600, próbához a `.env.render` fájlban megadható például `CHECK_INTERVAL_SECONDS=15`. Módosítás után indítsd újra az ellenőrzőt. A `maintenance_state/scheduler.lock` fájl zárolása projektenként egy ütemezőt enged futni.
 
 A program aszinkron GET kéréssel lekéri az [adatbázispéldány](https://api-docs.render.com/reference/retrieve-postgres) állapotát és a lejáratot, ha elérhető. Az eredményt a konzolra naplózza, a lejáratot UTC-ben jelzi. Átmeneti hibánál ellenőrzésenként legfeljebb háromszor próbálkozik, majd az ütemező a következő időpontban folytatja. Hitelesítési vagy jogosultsági hibánál leáll.
 
-Az ellenőrzés nem módosít adatokat vagy felhős erőforrásokat. Az engedélyezett adatbáziscsere és dokumentált próbája még hátravan. Egy ingyenes példány kvótájánál a törlést ellenőrzött próbavisszaállításnak és konkrét engedélynek kell megelőznie.
+### Mentés és helyi próba
+
+A mentéshez a `.env.render` fájlban a forrás `RENDER_POSTGRES_ID` azonosítója és a külső, TLS-t használó `DATABASE_URL` szükséges. A program egyetlen, csak olvasó tranzakcióban exportálja a `subjects` és a `tasks` táblát. A Gitből kizárt `backups/` mappában mentésenként külön könyvtár készül. A `backup.json` tartalmazza a forrás azonosítóját, az UTC-időpontot, a rekordokat és az ellenőrző számítást. A `backup.sha256` fájlt őrizd meg mellette. A mentés titkosítatlan alkalmazásadatokat tartalmaz, kezeld bizalmasan.
+
+A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `postgres:17.6-bookworm` konténerben létrehozza a sémát, visszatölti az adatokat és beállítja az azonosítók számlálóit. Összeveti az összes rekordot, a kapcsolatokat és a terhelést a mentés UTC-napjával és napi 2 órával. Az új azonosítókat próbabeszúrással ellenőrzi. A végén a próbakonténer megszűnik, a mentés megmarad. A fejlesztői adatbázis változatlan.
+
+A mentés idején az alkalmazás tovább írhat, így a későbbi változások már kimaradhatnak. A példánycseréhez még szükséges az írástiltás utáni végső mentés, annak ellenőrzött próbavisszaállítása és a konkrét forrás törlési engedélye. A felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 
