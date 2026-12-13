@@ -11,6 +11,7 @@ class MaintenanceSettings(BaseSettings):
 
     render_api_key: SecretStr = Field(repr=False)
     render_postgres_id: str = Field(pattern=r"^dpg-[a-z0-9]+(-[a-z0-9]+)*$")
+    check_interval_seconds: int = Field(default=3600, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[1] / ".env.render",

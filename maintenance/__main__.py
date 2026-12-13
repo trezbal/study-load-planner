@@ -1,20 +1,24 @@
-"""A karbantartó program egyszeri, csak olvasó állapotellenőrzése."""
+"""A karbantartó program parancssori indítása."""
 
+import argparse
 import asyncio
-from datetime import UTC
 import logging
 
 import httpx
 from pydantic import ValidationError
 
 from maintenance.config import MaintenanceSettings
-from maintenance.providers.render import get_postgres_status
+from maintenance.scheduler import check_once, watch
 
 logger = logging.getLogger("maintenance")
 
 
 def main() -> int:
     """Töltsd be a beállításokat, majd kérdezd le a Render állapotát."""
+    parser = argparse.ArgumentParser(description="Render PostgreSQL állapotellenőrzése")
+    parser.add_argument("--watch", action="store_true", help="Ismétlés a beállított időközönként")
+    args = parser.parse_args()
+
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
     )
@@ -30,7 +34,19 @@ def main() -> int:
         return 1
 
     try:
-        database = asyncio.run(get_postgres_status(settings))
+        if args.watch:
+            asyncio.run(watch(settings))
+        else:
+            asyncio.run(check_once(settings))
+    except KeyboardInterrupt:
+        logger.info("Állapotellenőrzés leállítva.")
+        return 0
+    except BlockingIOError:
+        logger.error("Ebben a projektben már fut egy időzített ellenőrzés.")
+        return 1
+    except OSError:
+        logger.error("A karbantartó zárolási fájlja nem kezelhető.")
+        return 1
     except httpx.HTTPStatusError as error:
         code = error.response.status_code
         hints = {
@@ -48,10 +64,6 @@ def main() -> int:
         logger.error("Érvénytelen Render-válasz vagy eltérő adatbázis-azonosító.")
         return 1
 
-    expiry = "nincs megadva"
-    if database.expires_at is not None:
-        expiry = database.expires_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
-    logger.info("Render PostgreSQL állapot: %s | Lejárat: %s", database.status, expiry)
     return 0
 
 

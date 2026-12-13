@@ -8,7 +8,7 @@ ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek t�
 - **Feladatok:** tantárgyhoz rendelt ZH vagy beadandó felvitele, listázása, hátralévő idejének és készültségének módosítása. A fontosság 1–5; készre jelöléskor a hátralévő idő nulla lesz.
 - **Terheléstervezés:** kezdő dátum és napi tanulási keret alapján javasolt sorrend, határidőnkénti összesítés és diagram. A lejárt feladatok külön listába kerülnek.
 
-Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. Az időzítés, a GitHub Actions és a felhős adatbáziscsere megvalósítása és igazolása még hátravan.
+Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A GitHub Actions és a felhős adatbáziscsere megvalósítása és igazolása még hátravan.
 
 [Projektterv](PROJEKTTERV.md) · [Feladatkiírás](Python_Beadandó.pdf)
 
@@ -58,7 +58,7 @@ mise run start
 
 A setup telepíti a függőségeket, és meglévő fájl felülírása nélkül készít helyi `.env`-et egyedi adatbázisjelszóval. A `db:init` a `backend.init_db` modult futtatja: létrehozza a hiányzó táblákat, megőrzi az adatokat. Meglévő táblaszerkezetet nem módosít; migrációs rendszer még nincs.
 
-A további indításokhoz elég a `mise run start`. A `start.py` megvárja az adatbázist, majd elindítja a backendet és a frontendet. `Ctrl+C` leállítja a komponenseket; az adatok a `study-load-planner_postgres_data` Docker-volume-ban maradnak.
+A további indításokhoz elég a `mise run start`. A `start.py` megvárja az adatbázist, majd elindítja a backendet és a frontendet. Ha van `.env.render` fájl vagy `RENDER_API_KEY` környezeti változó, külön folyamatban elindítja az [időzített ellenőrzést](#karbantartás) is. Az ellenőrző hibája esetén a helyi alkalmazás tovább működik. A `Ctrl+C` leállítja az elindított komponenseket, az adatok a `study-load-planner_postgres_data` Docker-volume-ban maradnak.
 
 | Elérés | Helyi cím |
 | --- | --- |
@@ -185,13 +185,18 @@ További telepítési források: [FastAPI Renderen](https://render.com/docs/depl
 
 ## Karbantartás
 
-Az egyszeri ellenőrzéshez a helyi `.env.render` fájlban állítsd be a `RENDER_POSTGRES_ID` azonosítót és a `RENDER_API_KEY` kulcsot. A [Render API-kulcshoz](https://render.com/docs/api-keys) elegendő a **Postgres instances → Read** jogosultság. A projekt gyökeréből futtasd a `.venv/bin/python -m maintenance` parancsot.
+A helyi `.env.render` fájlban állítsd be a `RENDER_POSTGRES_ID` azonosítót és a `RENDER_API_KEY` kulcsot. A [Render API-kulcshoz](https://render.com/docs/api-keys) elegendő a **Postgres instances → Read** jogosultság.
 
-A program aszinkron GET kéréssel lekéri az [adatbázispéldány](https://api-docs.render.com/reference/retrieve-postgres) állapotát és az elérhető lejárati időt. Az eredményt a konzolra naplózza, a lejáratot UTC-ben jelzi. Átmeneti hibánál legfeljebb háromszor próbálkozik. A parancs nem módosít adatokat vagy felhős erőforrásokat.
+| Parancs a projekt gyökeréből | Működés |
+| --- | --- |
+| `.venv/bin/python -m maintenance` | Egyetlen ellenőrzés, majd kilépés |
+| `.venv/bin/python -m maintenance --watch` | Azonnali ellenőrzés, majd ismétlés a `Ctrl+C` leállításig |
 
-Az időzítés és az engedélyezett adatbáziscsere még fejlesztés alatt áll. Egy ingyenes példány kvótájánál a törlést ellenőrzött próbavisszaállításnak és konkrét engedélynek kell megelőznie.
+Az ütemező az előző ellenőrzés végétől vár `CHECK_INTERVAL_SECONDS` másodpercet. Az alapérték 3600, próbához a `.env.render` fájlban megadható például `CHECK_INTERVAL_SECONDS=15`. Módosítás után indítsd újra az ellenőrzőt. A `maintenance_state/scheduler.lock` fájl zárolása projektenként egy ütemezőt enged futni.
 
-Elkészülte után itt dokumentáljuk az indítást, időzítést, hitelesített engedélyezést, mentési formátumot és tárolási helyet, valamint a megszakított futás folytatását. A `start.py` a karbantartó ellenőrzéssel is bővül. A tényleges felhős cserepróba titokmentes naplója és eredménye a `docs/` mappából lesz hivatkozva.
+A program aszinkron GET kéréssel lekéri az [adatbázispéldány](https://api-docs.render.com/reference/retrieve-postgres) állapotát és a lejáratot, ha elérhető. Az eredményt a konzolra naplózza, a lejáratot UTC-ben jelzi. Átmeneti hibánál ellenőrzésenként legfeljebb háromszor próbálkozik, majd az ütemező a következő időpontban folytatja. Hitelesítési vagy jogosultsági hibánál leáll.
+
+Az ellenőrzés nem módosít adatokat vagy felhős erőforrásokat. Az engedélyezett adatbáziscsere és dokumentált próbája még hátravan. Egy ingyenes példány kvótájánál a törlést ellenőrzött próbavisszaállításnak és konkrét engedélynek kell megelőznie.
 
 ## Források és AI-használat
 
