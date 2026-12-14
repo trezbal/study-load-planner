@@ -49,6 +49,16 @@ def require_manual_deploy(info: dict) -> None:
         raise ServiceError("A kapcsolás előtt ellenőrizd, hogy az Auto-Deploy ki van kapcsolva.")
 
 
+def check_service_for_database(info: dict, database: PostgresDetails) -> None:
+    """A belső adatbáziscím csak azonos munkaterületen és régióban használható."""
+    require_manual_deploy(info)
+    if (
+        info.get("ownerId") != database.owner_id
+        or info["serviceDetails"].get("region") != database.region
+    ):
+        raise ServiceError("A backend és az adatbázis munkaterülete vagy régiója eltér.")
+
+
 async def read_health(
     backend: httpx.AsyncClient, *, check_database: bool = False,
 ) -> tuple[bool, str | None]:
@@ -146,12 +156,7 @@ async def switch_database(
         ) as backend,
     ):
         info = await service_info(client, settings)
-        require_manual_deploy(info)
-        if (
-            info.get("ownerId") != target.owner_id
-            or info["serviceDetails"].get("region") != target.region
-        ):
-            raise ServiceError("A backend és az adatbázis munkaterülete vagy régiója eltér.")
+        check_service_for_database(info, target)
 
         # A régi példány ekkorra már megszűnhetett, ezért itt még nem futtatunk SQL-t.
         locked, current = await read_health(backend)

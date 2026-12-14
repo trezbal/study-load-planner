@@ -51,10 +51,11 @@ async def verify_api_contents(backend: httpx.AsyncClient, backup: Backup) -> Non
     logger.info("Az API tartalma egyezik a mentéssel. %d tantárgy, %d feladat.", len(subjects), len(tasks))
 
 
-async def _require_locked_target(backend: httpx.AsyncClient, target: PostgresDetails) -> None:
+async def require_locked_database(backend: httpx.AsyncClient, database: PostgresDetails) -> None:
+    """A backend a várt példányhoz kapcsolódjon, aktív írástiltással."""
     locked, fingerprint = await read_health(backend, check_database=True)
-    if not locked or fingerprint != database_fingerprint(target.id, target.database_name):
-        raise ServiceError("Az új adatbázis vagy az írástiltás nem igazolható.")
+    if not locked or fingerprint != database_fingerprint(database.id, database.database_name):
+        raise ServiceError("Az adatbázis vagy az írástiltás nem igazolható.")
 
 
 def _probe_render(url: URL, backup: Backup) -> None:
@@ -81,9 +82,9 @@ async def verify_switch(
         base_url=settings.render_backend_url, timeout=90, transport=transport,
         headers={"Cache-Control": "no-cache"},
     ) as backend:
-        await _require_locked_target(backend, target)
+        await require_locked_database(backend, target)
         await verify_api_contents(backend, backup)
-        await _require_locked_target(backend, target)
+        await require_locked_database(backend, target)
         await asyncio.to_thread(_probe_render, url, backup)
-        await _require_locked_target(backend, target)
+        await require_locked_database(backend, target)
     logger.info("A próbaírás és a visszagörgetés sikerült. Az írástiltás aktív.")

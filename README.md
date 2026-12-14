@@ -228,6 +228,10 @@ A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `po
 
 A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés előtt az írástiltás bekapcsolása után még meg kell várni a [korábbi példány leállását](https://render.com/docs/deploys). A `--maintenance on` csak az új backend állapotát igazolja.
 
+### A példánycsere lépései
+
+A [`delete_source()`](maintenance/deletion.py) külön megadott forrásazonosítóhoz köti a [végleges törlést](https://api-docs.render.com/reference/delete-postgres). Ellenőrzi a mentést, próbavisszaállítást végez, majd összeveti a forrás adatait a mentéssel, és újra ellenőrzi az írástiltást. A törlési kérést egyszer küldi el. Sikeres válasz után legfeljebb öt percig ellenőrzi a példány eltűnését. Bizonytalan eredménynél leáll. A függvényt a jelenlegi parancsok és az ütemező még nem hívják.
+
 Visszatöltés után a [`switch_database()`](maintenance/providers/service.py) az új példány belső címére állítja a backend `DATABASE_URL` változóját. A telepítés után a `/health/db` SQL-lekérdezéssel ellenőrzi a kapcsolatot. Karbantartás alatt az `X-Database-Fingerprint` fejléc a gépnév és az adatbázisnév SHA-256 lenyomatát tartalmazza.
 
 A [`verify_switch()`](maintenance/verification.py) összeveti a `GET /subjects` és a `GET /tasks` válaszát a mentéssel. Egyezés esetén közvetlenül az új adatbázisba ír egy próbatantárgyat és egy hozzá tartozó feladatot. Ellenőrzi a kiosztott azonosítókat és a kapcsolatot, majd visszagörgeti a tranzakciót. A próbarekordok eltűnnek, az azonosítók számlálói előreléphetnek. Az írástiltás aktív marad. A teljes cserefolyamat összekötése és a felhős cserepróba még hátravan.
