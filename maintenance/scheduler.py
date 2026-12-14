@@ -9,15 +9,24 @@ from pathlib import Path
 import httpx
 
 from maintenance.config import MaintenanceSettings
-from maintenance.providers.render import RETRYABLE_CODES, get_postgres_status
+from maintenance.providers.render import RETRYABLE_CODES, get_postgres_details, get_postgres_status
 
 logger = logging.getLogger(__name__)
 LOCK_FILE = Path(__file__).resolve().parents[1] / "maintenance_state" / "scheduler.lock"
 
 
-async def check_once(settings: MaintenanceSettings) -> None:
-    """Naplózd a PostgreSQL-példány állapotát és az esetleges lejáratot."""
-    database = await get_postgres_status(settings)
+async def check_once(settings: MaintenanceSettings, *, details: bool = False) -> None:
+    """Naplózd az állapotot és a lejáratot, külön kérésre a példány jellemzőit is."""
+    if details:
+        database = await get_postgres_details(settings)
+        disk = f"{database.disk_size_gb} GB" if database.disk_size_gb is not None else "nincs megadva"
+        logger.info(
+            "Példány: %s | Csomag: %s | Régió: %s | PostgreSQL: %s | Tárhely: %s",
+            database.name, database.plan, database.region, database.version, disk,
+        )
+    else:
+        database = await get_postgres_status(settings)
+
     expiry = "nincs megadva"
     if database.expires_at is not None:
         expiry = database.expires_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")

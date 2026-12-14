@@ -65,6 +65,7 @@ def main() -> int:
     """Alapértelmezésben csak egyszer kérdezd le a Render állapotát."""
     parser = argparse.ArgumentParser(description="Render PostgreSQL karbantartása")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--db-info", action="store_true", help="A Render-adatbázis jellemzőinek lekérdezése")
     mode.add_argument("--watch", action="store_true", help="Időzített állapotellenőrzés")
     mode.add_argument("--backup", action="store_true", help="Mentés és helyi próbavisszaállítás")
     mode.add_argument("--test-restore", type=Path, metavar="FÁJL", help="Mentés helyi próbája")
@@ -95,7 +96,7 @@ def main() -> int:
         if args.watch:
             asyncio.run(watch(settings))
         else:
-            asyncio.run(check_once(settings))
+            asyncio.run(check_once(settings, details=args.db_info))
     except KeyboardInterrupt:
         logger.info("Állapotellenőrzés leállítva.")
         return 0

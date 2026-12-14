@@ -191,6 +191,7 @@ Az állapotlekérdezéshez a helyi `.env.render` fájlban állítsd be a `RENDER
 | Parancs a projekt gyökeréből | Működés |
 | --- | --- |
 | `.venv/bin/python -m maintenance` | Egyetlen ellenőrzés, majd kilépés |
+| `.venv/bin/python -m maintenance --db-info` | A példány neve, csomagja, régiója, PostgreSQL-főverziója, tárhelye (ha ismert), állapota és lejárata. Csak olvas, a kapcsolati adatokat kihagyja. |
 | `.venv/bin/python -m maintenance --watch` | Azonnali ellenőrzés, majd ismétlés a `Ctrl+C` leállításig |
 | `.venv/bin/python -m maintenance --backup` | Mentés a Render-adatbázisból, majd helyi próbavisszaállítás |
 | `.venv/bin/python -m maintenance --test-restore FÁJL` | Meglévő mentés újabb helyi próbája felhős kapcsolat nélkül. A `FÁJL` helyére a kiírt `backup.json` útvonalát írd. |
