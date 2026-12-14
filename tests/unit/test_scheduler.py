@@ -1,6 +1,7 @@
 """Az időzítés ellenőrzése hálózat, titkok és valódi várakozás nélkül."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, call
 
 import httpx
@@ -8,7 +9,9 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from maintenance import scheduler
-from maintenance.config import MaintenanceSettings
+from maintenance.config import MaintenanceSettings, ServiceSettings
+from maintenance.providers.render import PostgresStatus
+from maintenance.state import StateError
 
 
 @pytest.fixture
@@ -60,3 +63,25 @@ def test_check_interval_must_be_positive(seconds):
             check_interval_seconds=seconds,
         )
     assert error.value.errors()[0]["loc"] == ("check_interval_seconds",)
+
+
+@pytest.mark.parametrize("reason", ["unavailable", "expires", "network"])
+def test_scheduled_swap_cannot_start_after_failed_check(settings, monkeypatch, reason):
+    service = ServiceSettings(
+        _env_file=None, **settings.model_dump(), render_service_id="srv-test",
+        render_backend_url="https://test.onrender.com",
+    )
+    when = datetime.now(UTC) + timedelta(hours=1)
+    check = AsyncMock(return_value=PostgresStatus(
+        id="dpg-test", status="unavailable" if reason == "unavailable" else "available",
+        expiresAt=when if reason == "expires" else None,
+    ))
+    if reason == "network":
+        check.side_effect = httpx.ReadTimeout("timeout")
+    swap = AsyncMock()
+    monkeypatch.setattr(scheduler, "read_state", lambda: None)
+    monkeypatch.setattr(scheduler, "check_once", check)
+    monkeypatch.setattr(scheduler, "run_swap", swap)
+    with pytest.raises(httpx.ReadTimeout if reason == "network" else StateError):
+        asyncio.run(scheduler.execute_swap(service, "dpg-test", when=when))
+    swap.assert_not_awaited()

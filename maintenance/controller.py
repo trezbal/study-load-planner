@@ -6,13 +6,12 @@ import logging
 import httpx
 
 from backend.database import database_fingerprint
-from maintenance.backup import backup_render, load_backup, render_source_url
+from maintenance.backup import backup_render, load_backup
 from maintenance.config import BackupSettings, ServiceSettings
+from maintenance.preflight import check_service, preflight
 from maintenance.providers.connections import get_postgres_connections
-from maintenance.providers.render import get_postgres_details, render_client, wait_for_postgres
-from maintenance.providers.service import (
-    ServiceError, check_service_for_database, maintenance_mode, read_health, service_info,
-)
+from maintenance.providers.render import build_postgres_payload, wait_for_postgres
+from maintenance.providers.service import ServiceError, maintenance_mode, read_health
 from maintenance.recovery import (
     create_or_find, delete_or_check, find_target, restore_or_check, switch_or_check,
 )
@@ -23,25 +22,17 @@ logger = logging.getLogger(__name__)
 
 
 async def _prepare_backup(
-    run: SwapRun, backup_settings: BackupSettings | None, backend: httpx.AsyncClient,
+    run: SwapRun, backup_settings: BackupSettings, backend: httpx.AsyncClient,
     service_details: dict, transport: httpx.AsyncBaseTransport | None,
 ) -> None:
     """Csak a leállt régi backend és az aktív írástiltás után készülhet végső mentés."""
     source = run.state.source
-    if (
-        backup_settings is None
-        or backup_settings.render_postgres_id != source.id
-        or render_source_url(backup_settings).database != source.database_name
-    ):
-        raise StateError("A mentéshez a kijelölt forrás külső kapcsolata szükséges.")
-
     # Ha a leállási idő ismeretlen, kivárjuk a Render felső korlátját.
     shutdown_delay = service_details.get("maxShutdownDelaySeconds", 300)
     if type(shutdown_delay) is not int or not 0 <= shutdown_delay <= 300:
         raise ServiceError("A backend leállási ideje nem ellenőrizhető.")
 
     if run.state.step == Step.STARTED:
-        await read_health(backend, check_database=True)
         run.advance(Step.LOCKING)
         await maintenance_mode(run.settings, "on", transport=transport)
 
@@ -111,34 +102,34 @@ async def run_swap(
     settings: ServiceSettings,
     *,
     approved_source_id: str,
-    backup_settings: BackupSettings | None = None,
     resume: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> SwapState:
     """Új cserét csak külön forrásengedéllyel indít. Folytatáskor nem kér új forrást."""
     if not resume and approved_source_id != settings.render_postgres_id:
         raise StateError("A törlési engedély másik forrásra vonatkozik.")
-    source = None if resume else await get_postgres_details(settings, transport=transport)
+    checked = None if resume else await preflight(settings, transport=transport)
+    source = checked[0] if checked else None
     with open_run(settings, source) as run:
         if approved_source_id != run.state.source.id:
             raise StateError("A törlési engedély eltér a mentett forrástól.")
         if run.state.step == Step.DONE:
             return run.state
 
-        async with render_client(settings, transport) as client:
-            info = await service_info(client, settings)
-        check_service_for_database(info, run.state.source)
-        details = info["serviceDetails"]
-        if details.get("healthCheckPath") != "/health":
-            raise ServiceError("A Render Health Check Path értéke legyen /health.")
-
         async with httpx.AsyncClient(
             base_url=settings.render_backend_url, timeout=90, transport=transport,
             headers={"Cache-Control": "no-cache"},
         ) as backend:
             # Az egymást követő feltételek mindig a legutóbb mentett lépést vizsgálják.
-            if run.state.step in (Step.STARTED, Step.LOCKING, Step.LOCKED):
-                await _prepare_backup(run, backup_settings, backend, details, transport)
+            if run.state.step in (Step.STARTED, Step.LOCKING, Step.LOCKED, Step.BACKED_UP):
+                current, backup_settings, details = checked or await preflight(settings, transport=transport)
+                if build_postgres_payload(current) != build_postgres_payload(run.state.source):
+                    raise StateError("A forrás beállításai megváltoztak a futás óta.")
+                if run.state.step != Step.BACKED_UP:
+                    await _prepare_backup(run, backup_settings, backend, details, transport)
+            else:
+                # Törlés után a forrás címe már nem kérhető le.
+                await check_service(settings, run.state.source, transport)
 
             if run.state.step in (Step.BACKED_UP, Step.DELETING):
                 await delete_or_check(run, approved_source_id=approved_source_id, transport=transport)

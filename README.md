@@ -196,6 +196,7 @@ Az állapotlekérdezéshez a helyi `.env.render` fájlban állítsd be a `RENDER
 | `.venv/bin/python -m maintenance --db-info` | A példány neve, csomagja, régiója, PostgreSQL-főverziója, tárhelye (ha ismert), állapota és lejárata. Csak olvas, a kapcsolati adatokat kihagyja. |
 | `.venv/bin/python -m maintenance --state` | Az utoljára mentett példánycsere azonosítója, lépése és időpontja. Helyben fut, Render-kulcs nélkül is használható. |
 | `.venv/bin/python -m maintenance --watch` | Azonnali ellenőrzés, majd ismétlés a `Ctrl+C` leállításig |
+| `.venv/bin/python -m maintenance --preflight` | A csere előfeltételeinek vizsgálata felhős módosítás és csereindítás nélkül |
 | `.venv/bin/python -m maintenance --backup` | Mentés a Render-adatbázisból, majd helyi próbavisszaállítás |
 | `.venv/bin/python -m maintenance --test-restore FÁJL` | Meglévő mentés újabb helyi próbája felhős kapcsolat nélkül. A `FÁJL` helyére a kiírt `backup.json` útvonalát írd. |
 
@@ -217,7 +218,7 @@ A próbát a `Ctrl+C` után a szokásos `mise run start` paranccsal zárhatod le
 | `.venv/bin/python -m maintenance --maintenance on` | Bekapcsolja az írástiltást | A fentieken felül Environment variables and secret files → Write, Deployment information → Read, Run deployments → Run |
 | `.venv/bin/python -m maintenance --maintenance off` | Újra engedélyezi az írást | Ugyanaz, mint az `on` esetén |
 
-Változáskor a program [beállítja a MAINTENANCE_MODE értékét](https://api-docs.render.com/reference/update-env-var), [újra telepíti a meglévő buildet](https://api-docs.render.com/reference/create-deploy), majd a `/health` válaszával ellenőrzi a hatást. Megszakításkor a mentett beállítás eltérhet a futó verzióétól. Újabb kapcsolás előtt ellenőrizd a Renderen az Environment és az Events lapot. Az ütemező csak olvas.
+Változáskor a program [beállítja a MAINTENANCE_MODE értékét](https://api-docs.render.com/reference/update-env-var), [újra telepíti a meglévő buildet](https://api-docs.render.com/reference/create-deploy), majd a `/health` válaszával ellenőrzi a hatást. Megszakításkor a mentett beállítás eltérhet a futó verzióétól. Újabb kapcsolás előtt ellenőrizd a Renderen az Environment és az Events lapot. A `--watch` csak olvas.
 
 Az író API-kérések [megosztott PostgreSQL-zárat](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS) tartanak a tranzakció végéig. A mentés külön tranzakcióban legfeljebb 15 másodpercig vár a kizárólagos zárra. Ha nem kapja meg, leáll. A pillanatképet a várakozás után olvassa be.
 
@@ -229,11 +230,27 @@ A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `po
 
 A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés előtt az írástiltás bekapcsolása után még meg kell várni a [korábbi példány leállását](https://render.com/docs/deploys). A `--maintenance on` csak az új backend állapotát igazolja.
 
+### Előellenőrzés és egyszeri engedély
+
+1. A Docker fusson. A `.env.render` fájlban a kijelölt projekt `RENDER_POSTGRES_ID`, `RENDER_SERVICE_ID`, `RENDER_BACKEND_URL` és `RENDER_API_KEY` értékei szerepeljenek. A csere a [Render API-tól](https://api-docs.render.com/reference/retrieve-postgres-connection-info) kéri le a kapcsolati címeket, és csak memóriában tartja őket.
+2. Futtasd a `.venv/bin/python -m maintenance --preflight` parancsot. Ellenőrzi a forrást, a szolgáltatást, a munkaterületet, az [aktív Free példányok számát](https://render.com/docs/free#free-postgres), az API olvasási hozzáféréseit, a két tábla olvashatóságát, a Dockert és a mentési mappa írhatóságát. Ugyanezek az ellenőrzések a csere kezdetén is lefutnak.
+3. A Render **Account Settings → API Keys** részén ellenőrizd a [kulcs jogosultságait](https://render.com/docs/api-keys). A karbantartási módhoz fent felsorolt jogok mellett a **Postgres instances → Read & write** és a **Postgres credentials and connection details → Read** szükséges. A `--preflight` az írási jogokat és a későbbi létrehozás sikerét nem tudja igazolni. A `--permissions-checked` a kézi ellenőrzést nyugtázza.
+
+**A következő parancsok véglegesen törölhetik a kijelölt forrást.** Csak erre engedélyezett, fiktív adatokat tartalmazó környezetben használd őket. A `FORRÁS` helyére az eredeti `dpg-` kezdetű azonosító kerül. Válassz egyetlen indítási módot.
+
+| Mód | Parancs |
+| --- | --- |
+| Tervezett csere azonnal | `.venv/bin/python -m maintenance --swap --approve-delete FORRÁS --permissions-checked` |
+| Tervezett csere később | `.venv/bin/python -m maintenance --swap-at IDŐPONT --approve-delete FORRÁS --permissions-checked` |
+| Megszakadt csere folytatása | `.venv/bin/python -m maintenance --resume --approve-delete FORRÁS --permissions-checked` |
+
+Az `IDŐPONT` jövőbeli, időzónás ISO 8601 érték, például `2026-12-16T18:00:00+01:00`. Az időzítés előtt állítsd le az esetleg futó `--watch` folyamatot. A terminált hagyd nyitva. A vezérlő azonnal, majd a beállított időközönként és az esedékességkor ellenőriz. Lejárat utánra nem fogad el időpontot. A `Ctrl+C` a várakozást megszakítja. Sikeres csere után az új példányt ellenőrzi, majd kilép. A sima állapotlekérdezések a mentett új azonosítót követik. Újabb csere vagy önálló mentés előtt frissítsd a helyi `RENDER_POSTGRES_ID` és `DATABASE_URL` értékét.
+
 ### A példánycsere lépései
 
 A [`run_swap()`](maintenance/controller.py) egyetlen Free adatbázispéldány cseréjét vezérli. A hívónak külön meg kell adnia a törlésre engedélyezett forrás azonosítóját. A vezérlő ellenőrzi a szolgáltatást, bekapcsolja az írástiltást, majd a [Render leállási rendje](https://render.com/docs/deploys#zero-downtime-deploys) szerint 60 másodpercet és a beállított leállási időt várja ki. Ismeretlen leállási idővel összesen 360 másodpercet vár. Újra ellenőrzi az írástiltást, majd elkészíti a végső mentést.
 
-A [`delete_source()`](maintenance/deletion.py) külön megadott forrásazonosítóhoz köti a [végleges törlést](https://api-docs.render.com/reference/delete-postgres). Ellenőrzi a mentést, próbavisszaállítást végez, majd összeveti a forrás adatait a mentéssel, és újra ellenőrzi az írástiltást. A törlési kérést egyszer küldi el. Sikeres válasz után legfeljebb öt percig ellenőrzi a példány eltűnését. Bizonytalan eredménynél leáll. A függvényt a jelenlegi parancsok és az ütemező még nem hívják.
+A [`delete_source()`](maintenance/deletion.py) külön megadott forrásazonosítóhoz köti a [végleges törlést](https://api-docs.render.com/reference/delete-postgres). Ellenőrzi a mentést, próbavisszaállítást végez, majd összeveti a forrás adatait a mentéssel, és újra ellenőrzi az írástiltást. A törlési kérést egyszer küldi el. Sikeres válasz után legfeljebb öt percig ellenőrzi a példány eltűnését. Bizonytalan eredménynél leáll.
 
 A vezérlő a forrás törlésének igazolása után létrehozza az új Free példányt, megvárja az elérhetőségét, majd visszatölti az adatokat. A [`switch_database()`](maintenance/providers/service.py) az új példány belső címére állítja a backend `DATABASE_URL` változóját. A telepítés után a `/health/db` SQL-lekérdezéssel ellenőrzi a kapcsolatot. Karbantartás alatt az `X-Database-Fingerprint` fejléc a gépnév és az adatbázisnév SHA-256 lenyomatát tartalmazza.
 
@@ -255,7 +272,7 @@ A [folytatás](maintenance/recovery.py) a mentett lépéstől függ.
 | `verified` | Feloldás előtt újra ellenőrzi a célpéldányt, az írástiltást és az API adatait. |
 | `unlocking` | Ellenőrzi az írástiltás megszűnését és az adatbázis-kapcsolatot. Új telepítést nem indít. |
 
-Bizonytalan eredménynél a folyamat megáll. A `run_swap(..., resume=True)` a mentett futást folytatja. Befejezett futásnál a mentett eredményt adja vissza. A `--state` csak állapotot mutat. A vezérlő kézi és időzített indítása, a jogosultságok és a kvóta előzetes ellenőrzése, valamint a felhős cserepróba még hátravan.
+Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét és a Render eseményeit. A fenti `--resume` az eredeti forrás engedélyével folytatja a mentett futást. Befejezett futásnál már csak az új példány állapotát ellenőrzi. A dokumentált felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 

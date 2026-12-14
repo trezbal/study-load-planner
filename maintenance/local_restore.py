@@ -31,6 +31,11 @@ def _docker(*args: str, password: str | None = None) -> str:
     return result.stdout.strip()
 
 
+def check_docker() -> None:
+    """A próbakonténer indítása előtt ellenőrizd a Docker elérhetőségét."""
+    _docker("info", "--format", "{{.ServerVersion}}")
+
+
 @contextmanager
 def temporary_postgres() -> Iterator[Engine]:
     """Csak a most indított konténert állítsd le, a fejlesztői adatbázist ne érintsd."""

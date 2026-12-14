@@ -80,7 +80,21 @@ async def get_postgres_connections(
 ) -> PostgresConnections:
     """A wait_for_postgres által ellenőrzött új példányhoz kérj kapcsolati adatokat."""
     validate_target(settings, target)
+    return await _read_connections(settings, target, transport)
 
+
+async def source_connections(
+    settings: MaintenanceSettings, source: PostgresDetails, *, transport: httpx.AsyncBaseTransport | None = None,
+) -> PostgresConnections:
+    """A mentéshez csak az előre kijelölt forrás címe kérhető le."""
+    if source.id != settings.render_postgres_id or source.status != "available" or source.plan != "free":
+        raise ConnectionInfoError("A kijelölt Free forrás nem elérhető.")
+    return await _read_connections(settings, source, transport)
+
+
+async def _read_connections(
+    settings: MaintenanceSettings, target: PostgresDetails, transport: httpx.AsyncBaseTransport | None,
+) -> PostgresConnections:
     async with render_client(settings, transport) as client:
         response = await get_with_retry(client, f"postgres/{target.id}/connection-info")
 
