@@ -1,6 +1,7 @@
 """Az egyetlen Free forráspéldány törlése a végső mentés ellenőrzése után."""
 
 import asyncio
+from collections.abc import Callable
 import logging
 from pathlib import Path
 
@@ -45,6 +46,7 @@ async def delete_source(
     path: Path,
     *,
     approved_source_id: str,
+    before_delete: Callable[[], None] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Az engedélyezett azonosítót a vezérlő külön, a felhasználótól kapja."""
@@ -87,6 +89,8 @@ async def delete_source(
             raise DeletionError("A mentés megváltozott a próbavisszaállítás óta.")
 
         # Bizonytalan kimenetelnél soha ne ismételjük meg automatikusan a DELETE-et.
+        if before_delete is not None:
+            before_delete()
         logger.info("A mentés és a forrás egyezik. Az engedélyezett törlés indítása.")
         try:
             response = await client.delete(resource)

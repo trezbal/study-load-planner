@@ -140,6 +140,7 @@ async def switch_database(
     target: PostgresDetails,
     connections: PostgresConnections,
     *,
+    check_only: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Visszaállítás után állítsd át a backendet, az írástiltást hagyd bekapcsolva."""
@@ -166,6 +167,8 @@ async def switch_database(
             raise ServiceError("A backend jelenlegi adatbázisa nem azonosítható.")
 
         if current == source:
+            if check_only:
+                raise ServiceError("Még a régi beállítás aktív. Ellenőrizd a Render telepítését.")
             response = await client.put(
                 f"{service}/env-vars/DATABASE_URL", json={"value": database_url.get_secret_value()}
             )

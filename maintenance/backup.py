@@ -169,16 +169,21 @@ def create_backup(source: Engine, source_id: str, directory: Path = BACKUP_DIR) 
     return path
 
 
-def load_backup(path: Path) -> Backup:
+def read_verified_backup(path: Path) -> tuple[Backup, str]:
     """A hiányos vagy sérült mentést még az adatbázis módosítása előtt utasítsd el."""
     try:
         data = path.read_bytes()
         checksum = path.with_suffix(".sha256").read_text(encoding="ascii").strip()
         if sha256(data).hexdigest() != checksum:
             raise BackupError("A mentés ellenőrzőösszege hibás.")
-        return Backup.model_validate_json(data)
+        return Backup.model_validate_json(data), checksum
     except (OSError, UnicodeError, ValidationError):
         raise BackupError("A mentés hiányos, olvashatatlan vagy hibás formátumú.") from None
+
+
+def load_backup(path: Path) -> Backup:
+    backup, _ = read_verified_backup(path)
+    return backup
 
 
 def checked_restore_inputs(
@@ -205,19 +210,21 @@ def restore_render(
     target: PostgresDetails,
     connections: PostgresConnections,
     path: Path,
+    *,
+    resume: bool = False,
 ) -> None:
     """Csak a beállított forrás ellenőrzött mentését töltsd az új Render-példányba."""
     backup, url = checked_restore_inputs(settings, target, connections, path)
     engine = render_engine(url)
     try:
-        restore_backup(engine, backup)
+        restore_backup(engine, backup, resume=resume)
     except (SQLAlchemyError, ValidationError):
         raise BackupError("Az új Render-adatbázis visszaállítása sikertelen.") from None
     finally:
         engine.dispose()
 
 
-def restore_backup(target: Engine, backup: Backup) -> None:
+def restore_backup(target: Engine, backup: Backup, *, resume: bool = False) -> None:
     """Üres célba tölts, és csak egyező tartalom és számítás esetén véglegesíts."""
     with Session(target) as session, session.begin():
         Base.metadata.create_all(
@@ -225,6 +232,9 @@ def restore_backup(target: Engine, backup: Backup) -> None:
         )
         for model in (Subject, Task):
             if session.scalar(select(model.id).limit(1)) is not None:
+                # A commit sikerülhetett még a helyi állapot mentése előtt.
+                if resume and read_contents(session, backup.planning) == backup.contents:
+                    return
                 raise BackupError("A célban már vannak adatok. A visszaállítás leállt.")
 
         contents = backup.contents

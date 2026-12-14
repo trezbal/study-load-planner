@@ -14,6 +14,7 @@ from maintenance.config import BackupSettings, MaintenanceSettings, ServiceSetti
 from maintenance.local_restore import verify_locally
 from maintenance.providers.service import Action, ServiceError, maintenance_mode
 from maintenance.scheduler import check_once, watch
+from maintenance.state import StateError, read_state
 
 logger = logging.getLogger("maintenance")
 
@@ -65,6 +66,7 @@ def main() -> int:
     """Alapértelmezésben csak egyszer kérdezd le a Render állapotát."""
     parser = argparse.ArgumentParser(description="Render PostgreSQL karbantartása")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--state", action="store_true", help="A helyi csere állapota felhős hívás nélkül")
     mode.add_argument("--db-info", action="store_true", help="A Render-adatbázis jellemzőinek lekérdezése")
     mode.add_argument("--watch", action="store_true", help="Időzített állapotellenőrzés")
     mode.add_argument("--backup", action="store_true", help="Mentés és helyi próbavisszaállítás")
@@ -77,6 +79,18 @@ def main() -> int:
         level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    if args.state:
+        try:
+            state = read_state()
+        except (OSError, StateError):
+            logger.error("A helyi csereállapot nem olvasható. Ne indíts új cserét.")
+            return 1
+        if state is None:
+            logger.info("Még nincs mentett példánycsere.")
+        else:
+            logger.info("Csere: %s | Lépés: %s | Mentve: %s", state.run_id, state.step, state.updated_at)
+        return 0
 
     if args.backup or args.test_restore is not None:
         return run_backup(args.test_restore)

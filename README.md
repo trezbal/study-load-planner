@@ -194,6 +194,7 @@ Az állapotlekérdezéshez a helyi `.env.render` fájlban állítsd be a `RENDER
 | --- | --- |
 | `.venv/bin/python -m maintenance` | Egyetlen ellenőrzés, majd kilépés |
 | `.venv/bin/python -m maintenance --db-info` | A példány neve, csomagja, régiója, PostgreSQL-főverziója, tárhelye (ha ismert), állapota és lejárata. Csak olvas, a kapcsolati adatokat kihagyja. |
+| `.venv/bin/python -m maintenance --state` | Az utoljára mentett példánycsere azonosítója, lépése és időpontja. Helyben fut, Render-kulcs nélkül is használható. |
 | `.venv/bin/python -m maintenance --watch` | Azonnali ellenőrzés, majd ismétlés a `Ctrl+C` leállításig |
 | `.venv/bin/python -m maintenance --backup` | Mentés a Render-adatbázisból, majd helyi próbavisszaállítás |
 | `.venv/bin/python -m maintenance --test-restore FÁJL` | Meglévő mentés újabb helyi próbája felhős kapcsolat nélkül. A `FÁJL` helyére a kiírt `backup.json` útvonalát írd. |
@@ -235,6 +236,21 @@ A [`delete_source()`](maintenance/deletion.py) külön megadott forrásazonosít
 Visszatöltés után a [`switch_database()`](maintenance/providers/service.py) az új példány belső címére állítja a backend `DATABASE_URL` változóját. A telepítés után a `/health/db` SQL-lekérdezéssel ellenőrzi a kapcsolatot. Karbantartás alatt az `X-Database-Fingerprint` fejléc a gépnév és az adatbázisnév SHA-256 lenyomatát tartalmazza.
 
 A [`verify_switch()`](maintenance/verification.py) összeveti a `GET /subjects` és a `GET /tasks` válaszát a mentéssel. Egyezés esetén közvetlenül az új adatbázisba ír egy próbatantárgyat és egy hozzá tartozó feladatot. Ellenőrzi a kiosztott azonosítókat és a kapcsolatot, majd visszagörgeti a tranzakciót. A próbarekordok eltűnnek, az azonosítók számlálói előreléphetnek. Az írástiltás aktív marad. A teljes cserefolyamat összekötése és a felhős cserepróba még hátravan.
+
+### Megszakított példánycsere
+
+A [helyi állapot](maintenance/state.py) a Gitből kizárt `maintenance_state/swap.json` fájlba kerül. A csere végéig őrizd meg ezt a fájlt, a végső mentést és a hozzá tartozó `.sha256` fájlt. A program egyszerre egy cserét enged ugyanabban a projektmappában. Folytatáskor ellenőrzi a mentés eredeti ellenőrzőösszegét is.
+
+A [folytatás](maintenance/recovery.py) a mentett lépéstől függ.
+
+| Lépés | Ellenőrzés megszakítás után |
+| --- | --- |
+| `deleting` | Eltűnt-e a forráspéldány? A törlést nem ismétli meg. |
+| `creating` | A [Render példánylistájában](https://api-docs.render.com/reference/list-postgres) pontosan egy példány felel-e meg a futás egyedi nevének és a kért beállításoknak? Újabb létrehozást nem indít. |
+| `restoring` | Üres célba visszatölti az adatokat. Már feltöltött célnál csak a mentéssel teljesen egyező tartalmat fogadja el. |
+| `switching` | Az új adatbázist használja-e a backend aktív írástiltás mellett? Új telepítést nem indít. |
+
+Bizonytalan eredménynél a folyamat megáll. A `--state` csak állapotot mutat. A teljes csere indítása és folytatása még nincs parancshoz kötve.
 
 ## Források és AI-használat
 
