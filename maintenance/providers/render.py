@@ -11,6 +11,7 @@ from maintenance.config import MaintenanceSettings, PostgresId
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 RETRYABLE_CODES = {408, 429, 500, 502, 503, 504}
+POSTGRES_TIMEOUT_SECONDS = 600
 
 
 class PostgresStatus(BaseModel):
@@ -80,15 +81,13 @@ async def get_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
 
 
 async def _get_postgres_data(
-    settings: MaintenanceSettings,
-    transport: httpx.AsyncBaseTransport | None,
+    client: httpx.AsyncClient,
+    postgres_id: PostgresId,
 ) -> dict:
-    """Az állapot és a részletes adatok ugyanarról a végpontról érkeznek."""
-    async with render_client(settings, transport) as client:
-        response = await get_with_retry(client, f"postgres/{settings.render_postgres_id}")
-
+    """Ellenőrizd, hogy a Render a kért példány adatait adta vissza."""
+    response = await get_with_retry(client, f"postgres/{postgres_id}")
     data = response.json()
-    if not isinstance(data, dict) or data.get("id") != settings.render_postgres_id:
+    if not isinstance(data, dict) or data.get("id") != postgres_id:
         raise ValueError("A válasz másik adatbázishoz tartozik.")
     return data
 
@@ -99,7 +98,8 @@ async def get_postgres_status(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> PostgresStatus:
     """Az időzített ellenőrzéshez elég az állapot és a lejárat."""
-    data = await _get_postgres_data(settings, transport)
+    async with render_client(settings, transport) as client:
+        data = await _get_postgres_data(client, settings.render_postgres_id)
     return PostgresStatus.model_validate(data)
 
 
@@ -109,7 +109,8 @@ async def get_postgres_details(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> PostgresDetails:
     """Kérdezd le a forráspéldány beállításait módosítás nélkül."""
-    data = await _get_postgres_data(settings, transport)
+    async with render_client(settings, transport) as client:
+        data = await _get_postgres_data(client, settings.render_postgres_id)
     return PostgresDetails.model_validate(data)
 
 
@@ -164,3 +165,29 @@ async def create_postgres(
     if build_postgres_payload(created) != payload:
         raise PostgresCreationError("Az új példány beállításai eltérnek a kért beállításoktól.")
     return created
+
+
+async def wait_for_postgres(
+    settings: MaintenanceSettings,
+    created: PostgresDetails,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> PostgresDetails:
+    """A létrehozás megismétlése nélkül várd meg az új példány elérhetőségét."""
+    if created.id == settings.render_postgres_id:
+        raise PostgresCreationError("A forráspéldány nem lehet a visszaállítás célja.")
+    expected = build_postgres_payload(created)
+
+    logger.info("Várakozás az új PostgreSQL-példány elérhetőségére.")
+    async with asyncio.timeout(POSTGRES_TIMEOUT_SECONDS), render_client(settings, transport) as client:
+        while True:
+            data = await _get_postgres_data(client, created.id)
+            database = PostgresDetails.model_validate(data)
+            if database.status == "available":
+                if build_postgres_payload(database) != expected:
+                    raise PostgresCreationError("Az új példány beállításai időközben megváltoztak.")
+                logger.info("Az új PostgreSQL-példány elérhető.")
+                return database
+            if database.status != "creating":
+                raise PostgresCreationError(f"Váratlan adatbázis-állapot: {database.status}.")
+            await asyncio.sleep(5)

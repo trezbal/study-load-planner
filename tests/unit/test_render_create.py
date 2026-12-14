@@ -2,14 +2,17 @@
 
 import asyncio
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import httpx
 import pytest
 from pydantic import SecretStr
 
 from maintenance.config import MaintenanceSettings
-from maintenance.providers.render import PostgresCreationError, PostgresDetails, create_postgres
+from maintenance.providers import render
+from maintenance.providers.render import (
+    PostgresCreationError, PostgresDetails, create_postgres, wait_for_postgres,
+)
 
 SOURCE = {
     "id": "dpg-source", "status": "available", "name": "planner",
@@ -21,12 +24,16 @@ SOURCE = {
 TARGET = {**SOURCE, "id": "dpg-new", "status": "creating", "databaseUser": "new_user"}
 
 
-def create(handler, source=SOURCE):
-    settings = MaintenanceSettings(
+def render_settings():
+    return MaintenanceSettings(
         _env_file=None, render_api_key=SecretStr("test-key"), render_postgres_id="dpg-source"
     )
+
+
+def create(handler, source=SOURCE):
     return asyncio.run(create_postgres(
-        settings, PostgresDetails.model_validate(source), transport=httpx.MockTransport(handler)
+        render_settings(), PostgresDetails.model_validate(source),
+        transport=httpx.MockTransport(handler),
     ))
 
 
@@ -77,4 +84,63 @@ def test_timeout_does_not_repeat_post():
     respond = AsyncMock(side_effect=httpx.ReadTimeout("timeout"))
     with pytest.raises(httpx.ReadTimeout):
         create(respond)
+    respond.assert_awaited_once()
+
+
+def test_wait_polls_only_new_database_and_retries_temporary_error(monkeypatch):
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    replies = iter([
+        httpx.Response(503),
+        httpx.Response(200, json=TARGET),
+        httpx.Response(200, json={**TARGET, "status": "available"}),
+    ])
+
+    def respond(request):
+        assert request.method == "GET"
+        assert request.url.path == "/v1/postgres/dpg-new"
+        return next(replies)
+
+    created = create(lambda request: httpx.Response(201, json=TARGET))
+    ready = asyncio.run(wait_for_postgres(
+        render_settings(), created, transport=httpx.MockTransport(respond)
+    ))
+    assert ready.id == created.id and ready.status == "available"
+    assert sleep.await_args_list == [call(1), call(5)]
+
+
+def test_wait_refuses_source_before_request():
+    respond = AsyncMock()
+    with pytest.raises(PostgresCreationError, match="forráspéldány"):
+        asyncio.run(wait_for_postgres(
+            render_settings(), PostgresDetails.model_validate(SOURCE),
+            transport=httpx.MockTransport(respond),
+        ))
+    respond.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"id": "dpg-source"}, ValueError),
+    ({"region": "oregon"}, PostgresCreationError),
+    ({"status": "suspended"}, PostgresCreationError),
+])
+def test_wait_rejects_wrong_target_or_unexpected_state(change, error):
+    data = {**TARGET, "status": "available", **change}
+    respond = AsyncMock(return_value=httpx.Response(200, json=data))
+    with pytest.raises(error):
+        asyncio.run(wait_for_postgres(
+            render_settings(), PostgresDetails.model_validate(TARGET),
+            transport=httpx.MockTransport(respond),
+        ))
+    respond.assert_awaited_once()
+
+
+def test_wait_has_deadline_even_while_creating(monkeypatch):
+    monkeypatch.setattr(render, "POSTGRES_TIMEOUT_SECONDS", 0)
+    respond = AsyncMock(return_value=httpx.Response(200, json=TARGET))
+    with pytest.raises(TimeoutError):
+        asyncio.run(wait_for_postgres(
+            render_settings(), PostgresDetails.model_validate(TARGET),
+            transport=httpx.MockTransport(respond),
+        ))
     respond.assert_awaited_once()
