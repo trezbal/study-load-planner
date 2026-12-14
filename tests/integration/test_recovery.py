@@ -43,6 +43,7 @@ def setup_run(tmp_path, monkeypatch):
     finally:
         engine.dispose()
     with open_run(settings, source) as run:
+        run.advance(Step.LOCKING)
         run.advance(Step.LOCKED)
         run.advance(Step.BACKED_UP, backup_path=path)
     return settings, source, path
@@ -231,6 +232,7 @@ def test_interrupted_switch_never_redeploys(setup_run, restoring):
         assert read_state().active_id == target.id
     settings.render_postgres_id = target.id
     with open_run(settings) as run:
+        run.advance(Step.UNLOCKING)
         run.advance(Step.DONE)
     with pytest.raises(StateError, match="lecserélt"), open_run(settings, source):
         pass

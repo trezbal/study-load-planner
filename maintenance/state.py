@@ -29,6 +29,7 @@ class Step(StrEnum):
     """A sorrend egyben a megengedett lépések sorrendje."""
 
     STARTED = "started"
+    LOCKING = "locking"
     LOCKED = "locked"
     BACKED_UP = "backed_up"
     DELETING = "deleting"
@@ -41,6 +42,7 @@ class Step(StrEnum):
     SWITCHING = "switching"
     SWITCHED = "switched"
     VERIFIED = "verified"
+    UNLOCKING = "unlocking"
     DONE = "done"
 
 
@@ -67,11 +69,16 @@ class SwapState(BaseModel):
         """A név már a létrehozási kérés előtt ismert, és újraindításkor is ugyanaz."""
         return f"planner-{self.run_id.hex}"
 
+    def require_backup_path(self) -> Path:
+        if self.backup_path is None:
+            raise StateError("A művelethez végső mentés szükséges.")
+        return self.backup_path
+
     @property
     def active_id(self) -> str | None:
-        if self.step in (Step.VERIFIED, Step.DONE):
+        if self.step in (Step.VERIFIED, Step.UNLOCKING, Step.DONE):
             return self.target_id
-        if self.step in (Step.STARTED, Step.LOCKED, Step.BACKED_UP):
+        if self.step in (Step.STARTED, Step.LOCKING, Step.LOCKED, Step.BACKED_UP):
             return self.source.id
         return None
 

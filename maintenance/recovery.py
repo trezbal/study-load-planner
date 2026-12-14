@@ -112,7 +112,7 @@ async def restore_or_check(
     if not resume:
         run.advance(Step.RESTORING)
     await asyncio.to_thread(
-        restore_render, run.settings, target, connections, run.state.backup_path, resume=resume,
+        restore_render, run.settings, target, connections, run.state.require_backup_path(), resume=resume,
     )
     run.advance(Step.RESTORED)
 

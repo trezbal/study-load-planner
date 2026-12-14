@@ -136,7 +136,7 @@ python -m pytest
 
 A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket; több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
 
-A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják. A félbeszakadt példánycsere tesztje és a GitHub Actions még hátravan. A CI ugyanezt a tesztcsomagot futtatja majd.
+A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják. A [vezérlő tesztje](tests/integration/test_controller.py) helyi SQLite-adatbázisokkal és szimulált HTTP-válaszokkal futtatja végig a cserét és a [megszakítás utáni folytatást](tests/integration/test_recovery.py). Külön is futtatható a `.venv/bin/python -m pytest -q tests/integration/test_controller.py` paranccsal.
 
 ## Felhős telepítés
 
@@ -231,11 +231,13 @@ A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés e
 
 ### A példánycsere lépései
 
+A [`run_swap()`](maintenance/controller.py) egyetlen Free adatbázispéldány cseréjét vezérli. A hívónak külön meg kell adnia a törlésre engedélyezett forrás azonosítóját. A vezérlő ellenőrzi a szolgáltatást, bekapcsolja az írástiltást, majd a [Render leállási rendje](https://render.com/docs/deploys#zero-downtime-deploys) szerint 60 másodpercet és a beállított leállási időt várja ki. Ismeretlen leállási idővel összesen 360 másodpercet vár. Újra ellenőrzi az írástiltást, majd elkészíti a végső mentést.
+
 A [`delete_source()`](maintenance/deletion.py) külön megadott forrásazonosítóhoz köti a [végleges törlést](https://api-docs.render.com/reference/delete-postgres). Ellenőrzi a mentést, próbavisszaállítást végez, majd összeveti a forrás adatait a mentéssel, és újra ellenőrzi az írástiltást. A törlési kérést egyszer küldi el. Sikeres válasz után legfeljebb öt percig ellenőrzi a példány eltűnését. Bizonytalan eredménynél leáll. A függvényt a jelenlegi parancsok és az ütemező még nem hívják.
 
-Visszatöltés után a [`switch_database()`](maintenance/providers/service.py) az új példány belső címére állítja a backend `DATABASE_URL` változóját. A telepítés után a `/health/db` SQL-lekérdezéssel ellenőrzi a kapcsolatot. Karbantartás alatt az `X-Database-Fingerprint` fejléc a gépnév és az adatbázisnév SHA-256 lenyomatát tartalmazza.
+A vezérlő a forrás törlésének igazolása után létrehozza az új Free példányt, megvárja az elérhetőségét, majd visszatölti az adatokat. A [`switch_database()`](maintenance/providers/service.py) az új példány belső címére állítja a backend `DATABASE_URL` változóját. A telepítés után a `/health/db` SQL-lekérdezéssel ellenőrzi a kapcsolatot. Karbantartás alatt az `X-Database-Fingerprint` fejléc a gépnév és az adatbázisnév SHA-256 lenyomatát tartalmazza.
 
-A [`verify_switch()`](maintenance/verification.py) összeveti a `GET /subjects` és a `GET /tasks` válaszát a mentéssel. Egyezés esetén közvetlenül az új adatbázisba ír egy próbatantárgyat és egy hozzá tartozó feladatot. Ellenőrzi a kiosztott azonosítókat és a kapcsolatot, majd visszagörgeti a tranzakciót. A próbarekordok eltűnnek, az azonosítók számlálói előreléphetnek. Az írástiltás aktív marad. A teljes cserefolyamat összekötése és a felhős cserepróba még hátravan.
+A [`verify_switch()`](maintenance/verification.py) összeveti a `GET /subjects` és a `GET /tasks` válaszát a mentéssel. Egyezés esetén közvetlenül az új adatbázisba ír egy próbatantárgyat és egy hozzá tartozó feladatot. Ellenőrzi a kiosztott azonosítókat és a kapcsolatot, majd visszagörgeti a tranzakciót. A próbarekordok eltűnnek, az azonosítók számlálói előreléphetnek. A vezérlő siker esetén rögzíti az új aktív példányt (`verified`), feloldja az írástiltást, majd a `/health/db` sikeres ellenőrzésével zárja a futást (`done`).
 
 ### Megszakított példánycsere
 
@@ -245,12 +247,15 @@ A [folytatás](maintenance/recovery.py) a mentett lépéstől függ.
 
 | Lépés | Ellenőrzés megszakítás után |
 | --- | --- |
+| `locking` | Az írástiltásnak már aktívnak kell lennie a forráson. A leállási időt újra kivárja. |
 | `deleting` | Eltűnt-e a forráspéldány? A törlést nem ismétli meg. |
 | `creating` | A [Render példánylistájában](https://api-docs.render.com/reference/list-postgres) pontosan egy példány felel-e meg a futás egyedi nevének és a kért beállításoknak? Újabb létrehozást nem indít. |
 | `restoring` | Üres célba visszatölti az adatokat. Már feltöltött célnál csak a mentéssel teljesen egyező tartalmat fogadja el. |
 | `switching` | Az új adatbázist használja-e a backend aktív írástiltás mellett? Új telepítést nem indít. |
+| `verified` | Feloldás előtt újra ellenőrzi a célpéldányt, az írástiltást és az API adatait. |
+| `unlocking` | Ellenőrzi az írástiltás megszűnését és az adatbázis-kapcsolatot. Új telepítést nem indít. |
 
-Bizonytalan eredménynél a folyamat megáll. A `--state` csak állapotot mutat. A teljes csere indítása és folytatása még nincs parancshoz kötve.
+Bizonytalan eredménynél a folyamat megáll. A `run_swap(..., resume=True)` a mentett futást folytatja. Befejezett futásnál a mentett eredményt adja vissza. A `--state` csak állapotot mutat. A vezérlő kézi és időzített indítása, a jogosultságok és a kvóta előzetes ellenőrzése, valamint a felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 
