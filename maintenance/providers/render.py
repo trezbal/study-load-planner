@@ -1,12 +1,12 @@
-"""Render API-kliens és a PostgreSQL-példány állapotának lekérdezése."""
+"""Render API-kliens PostgreSQL-példányok lekérdezéséhez és létrehozásához."""
 
 import asyncio
 import logging
 
 import httpx
-from pydantic import AliasPath, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AliasPath, AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
-from maintenance.config import MaintenanceSettings
+from maintenance.config import MaintenanceSettings, PostgresId
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -18,9 +18,16 @@ class PostgresStatus(BaseModel):
 
     model_config = ConfigDict(hide_input_in_errors=True)
 
-    id: str
+    id: PostgresId
     status: str = Field(pattern=r"^[a-z_]+$", max_length=50)
     expires_at: AwareDatetime | None = Field(default=None, alias="expiresAt")
+
+
+class AccessRule(BaseModel):
+    """A forráson engedélyezett külső hálózat és annak leírása."""
+
+    cidr_block: str = Field(alias="cidrBlock", min_length=1)
+    description: str
 
 
 class PostgresDetails(PostgresStatus):
@@ -34,6 +41,11 @@ class PostgresDetails(PostgresStatus):
     database_name: str = Field(alias="databaseName", min_length=1, repr=False)
     owner_id: str = Field(validation_alias=AliasPath("owner", "id"), min_length=1, repr=False)
     environment_id: str | None = Field(default=None, alias="environmentId", repr=False)
+    ip_allow_list: list[AccessRule] | None = Field(default=None, alias="ipAllowList", repr=False)
+
+
+class PostgresCreationError(Exception):
+    """A létrehozás nem indítható el, vagy az eredménye nem igazolható."""
 
 
 def render_client(
@@ -99,3 +111,56 @@ async def get_postgres_details(
     """Kérdezd le a forráspéldány beállításait módosítás nélkül."""
     data = await _get_postgres_data(settings, transport)
     return PostgresDetails.model_validate(data)
+
+
+def build_postgres_payload(source: PostgresDetails) -> dict:
+    """Állítsd össze a létrehozási kérést a forrás előre lekért adataiból."""
+    if source.plan != "free":
+        raise PostgresCreationError("Csak Free csomagú adatbázis cserélhető.")
+    if source.ip_allow_list is None:
+        raise PostgresCreationError("A forrás IP-hozzáférési szabályai ismeretlenek.")
+
+    # A Render más sorrendben is visszaadhatja ugyanazokat a hálózatokat.
+    rules = sorted(source.ip_allow_list, key=lambda rule: rule.cidr_block)
+    payload = {
+        "name": source.name,
+        "databaseName": source.database_name,
+        "ownerId": source.owner_id,
+        "plan": "free",
+        "region": source.region,
+        "version": source.version,
+        "ipAllowList": [rule.model_dump(by_alias=True) for rule in rules],
+    }
+    if source.environment_id:
+        payload["environmentId"] = source.environment_id
+    return payload
+
+
+async def create_postgres(
+    settings: MaintenanceSettings,
+    source: PostgresDetails,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> PostgresDetails:
+    """Egyszer indítsd el a létrehozást. Az új példány még lehet creating állapotú."""
+    if source.id != settings.render_postgres_id:
+        raise PostgresCreationError("A megadott forrás eltér a beállított adatbázistól.")
+    payload = build_postgres_payload(source)
+
+    # Időtúllépéskor a Render már fogadhatta a POST-ot. Nem küldjük el újra.
+    async with render_client(settings, transport) as client:
+        response = await client.post("postgres", json=payload)
+        response.raise_for_status()
+
+    if response.status_code != 201:
+        raise PostgresCreationError("A Render nem igazolta a létrehozást. Ellenőrizd a Dashboardot.")
+    try:
+        created = PostgresDetails.model_validate_json(response.content)
+    except ValidationError:
+        raise PostgresCreationError("Hiányos vagy hibás válasz. Ellenőrizd a Dashboardot.") from None
+
+    if created.id == source.id:
+        raise PostgresCreationError("A Render nem adott vissza új adatbázis-azonosítót.")
+    if build_postgres_payload(created) != payload:
+        raise PostgresCreationError("Az új példány beállításai eltérnek a kért beállításoktól.")
+    return created

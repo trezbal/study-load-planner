@@ -1,15 +1,18 @@
 """A helyi karbantartó beállításai a környezetből vagy a .env.render fájlból."""
 
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PostgresId = Annotated[str, Field(pattern=r"^dpg-[a-z0-9]+(-[a-z0-9]+)*$")]
 
 
 class RenderSettings(BaseSettings):
     """A karbantartó műveletek közös konfigurációja."""
 
-    render_postgres_id: str = Field(pattern=r"^dpg-[a-z0-9]+(-[a-z0-9]+)*$")
+    render_postgres_id: PostgresId
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[1] / ".env.render",
