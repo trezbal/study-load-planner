@@ -1,7 +1,6 @@
 """Próbavisszaállítás saját, ideiglenes PostgreSQL-konténerben."""
 
 from contextlib import contextmanager
-from decimal import Decimal
 import logging
 import os
 import secrets
@@ -11,11 +10,8 @@ from typing import Iterator
 
 from sqlalchemy import Engine, URL, create_engine, text
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
 
-from backend.models.subject import Subject
-from backend.models.task import Task, TaskType
-from maintenance.backup import Backup, BackupError, restore_backup
+from maintenance.backup import Backup, BackupError, probe_write, restore_backup
 
 logger = logging.getLogger(__name__)
 IMAGE = "postgres:17.6-bookworm"
@@ -76,22 +72,7 @@ def verify_locally(backup: Backup) -> None:
     logger.info("Próbavisszaállítás indítása külön PostgreSQL-konténerben.")
     with temporary_postgres() as target:
         restore_backup(target, backup)
-        with Session(target) as session:
-            subject = Subject(name="Próbatantárgy")
-            task = Task(
-                subject=subject, title="Próbafeladat", task_type=TaskType.EXAM,
-                deadline=backup.planning.reference_date, remaining_hours=Decimal(1),
-            )
-            session.add_all([subject, task])
-            session.flush()
-            if task.subject_id != subject.id:
-                raise BackupError("A próbarekordok kapcsolata hibás.")
-            if (
-                subject.id <= max((s.id for s in backup.contents.subjects), default=0)
-                or task.id <= max((t.id for t in backup.contents.tasks), default=0)
-            ):
-                raise BackupError("A következő azonosító nem nagyobb a mentetteknél.")
-            session.rollback()
+        probe_write(target, backup)
 
     logger.info(
         "A helyi próbavisszaállítás sikerült. %d tantárgy, %d feladat. "

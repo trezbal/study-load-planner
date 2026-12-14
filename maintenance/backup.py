@@ -115,7 +115,7 @@ def render_source_url(settings: BackupSettings) -> URL:
     return url
 
 
-def _render_engine(url: URL) -> Engine:
+def render_engine(url: URL) -> Engine:
     """A mentés és a visszatöltés azonos időkorlátokat használ."""
     return create_engine(
         url,
@@ -126,7 +126,7 @@ def _render_engine(url: URL) -> Engine:
 
 def backup_render(settings: BackupSettings) -> Path:
     """A kiválasztott Render-adatbázisból csak olvasó tranzakcióval ments."""
-    source = _render_engine(render_source_url(settings))
+    source = render_engine(render_source_url(settings))
     try:
         return create_backup(source, settings.render_postgres_id)
     finally:
@@ -181,13 +181,13 @@ def load_backup(path: Path) -> Backup:
         raise BackupError("A mentés hiányos, olvashatatlan vagy hibás formátumú.") from None
 
 
-def restore_render(
+def checked_restore_inputs(
     settings: MaintenanceSettings,
     target: PostgresDetails,
     connections: PostgresConnections,
     path: Path,
-) -> None:
-    """Csak a beállított forrás ellenőrzött mentését töltsd az új Render-példányba."""
+) -> tuple[Backup, URL]:
+    """A visszatöltés és a próbaírás előtt is ellenőrizd a mentést és a célcímet."""
     backup = load_backup(path)
     if backup.source_id != settings.render_postgres_id:
         raise BackupError("A mentés másik forrásadatbázisból származik.")
@@ -197,7 +197,18 @@ def restore_render(
     except ConnectionInfoError as error:
         raise BackupError(str(error)) from None
 
-    engine = _render_engine(url)
+    return backup, url
+
+
+def restore_render(
+    settings: MaintenanceSettings,
+    target: PostgresDetails,
+    connections: PostgresConnections,
+    path: Path,
+) -> None:
+    """Csak a beállított forrás ellenőrzött mentését töltsd az új Render-példányba."""
+    backup, url = checked_restore_inputs(settings, target, connections, path)
+    engine = render_engine(url)
     try:
         restore_backup(engine, backup)
     except (SQLAlchemyError, ValidationError):
@@ -233,3 +244,26 @@ def restore_backup(target: Engine, backup: Backup) -> None:
                     text("SELECT setval(pg_get_serial_sequence(:table, 'id'), :next_id, false)"),
                     {"table": table, "next_id": next_id},
                 )
+
+
+def probe_write(target: Engine, backup: Backup) -> None:
+    """Próbáld ki az írást és az azonosítóképzést a próbarekordok megtartása nélkül."""
+    with Session(target) as session:
+        subject = Subject(name="Próbatantárgy")
+        task = Task(
+            subject=subject, title="Próbafeladat", task_type=TaskType.EXAM,
+            deadline=backup.planning.reference_date, remaining_hours=Decimal(1),
+        )
+        session.add_all([subject, task])
+        session.flush()
+        session.refresh(subject)
+        session.refresh(task)
+        if task.subject_id != subject.id:
+            raise BackupError("A próbarekordok kapcsolata hibás.")
+        if (
+            subject.id <= max((s.id for s in backup.contents.subjects), default=0)
+            or task.id <= max((t.id for t in backup.contents.tasks), default=0)
+        ):
+            raise BackupError("A következő azonosító nem nagyobb a mentetteknél.")
+        # A PostgreSQL számlálói előreléphetnek, de a két rekord nem marad meg.
+        session.rollback()
