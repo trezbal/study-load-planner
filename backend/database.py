@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from functools import lru_cache
+from hashlib import sha256
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session
@@ -11,6 +12,11 @@ from backend.config import get_settings
 
 class Base(DeclarativeBase):
     """A későbbi alkalmazási adatmodellek közös alapja."""
+
+
+def database_fingerprint(host: str, database: str) -> str:
+    """A cél ellenőrzéséhez csak a gépnév és az adatbázis neve szükséges."""
+    return sha256(f"{host}/{database}".encode("utf-8")).hexdigest()
 
 
 @lru_cache

@@ -1,4 +1,4 @@
-"""A felhős backend írástiltásának lekérdezése és kapcsolása."""
+"""A felhős backend írástiltása és adatbázisának átállítása."""
 
 import asyncio
 import logging
@@ -7,8 +7,10 @@ from typing import Literal
 
 import httpx
 
+from backend.database import database_fingerprint
 from maintenance.config import ServiceSettings
-from maintenance.providers.render import get_with_retry, render_client
+from maintenance.providers.connections import PostgresConnections, backend_database_url
+from maintenance.providers.render import PostgresDetails, get_with_retry, render_client
 
 logger = logging.getLogger(__name__)
 Action = Literal["status", "on", "off"]
@@ -27,15 +29,39 @@ def render_data(response: httpx.Response) -> dict:
     return data
 
 
-async def read_mode(backend: httpx.AsyncClient) -> bool:
-    """Az éppen válaszoló backend beállítását olvassuk ki próbaírás nélkül."""
-    response = await get_with_retry(backend, "health")
+async def service_info(client: httpx.AsyncClient, settings: ServiceSettings) -> dict:
+    """Az API-kulccsal elért szolgáltatás egyezzen a nyilvános backenddel."""
+    response = await get_with_retry(client, f"services/{settings.render_service_id}")
+    info = render_data(response)
+    details = info.get("serviceDetails")
+    if (
+        info.get("id") != settings.render_service_id
+        or info.get("type") != "web_service"
+        or not isinstance(details, dict)
+        or details.get("url") != settings.render_backend_url.rstrip("/")
+    ):
+        raise ServiceError("A Web Service azonosítója és a backend címe nem tartozik össze.")
+    return info
+
+
+def require_manual_deploy(info: dict) -> None:
+    if info.get("autoDeployTrigger", info.get("autoDeploy")) not in ("off", "no"):
+        raise ServiceError("A kapcsolás előtt ellenőrizd, hogy az Auto-Deploy ki van kapcsolva.")
+
+
+async def read_health(
+    backend: httpx.AsyncClient, *, check_database: bool = False,
+) -> tuple[bool, str | None]:
+    """Olvasd ki az írástiltást és karbantartáskor az adatbázis ellenőrző értékét."""
+    path = "health/db" if check_database else "health"
+    component = "database" if check_database else "backend"
+    response = await get_with_retry(backend, path)
     mode = response.headers.get("X-Maintenance-Mode")
-    if response.json() != {"status": "ok", "component": "backend"}:
-        raise ServiceError("A /health válasza nem a várt backendhez tartozik.")
+    if response.json() != {"status": "ok", "component": component}:
+        raise ServiceError(f"A /{path} válasza nem a várt backendhez tartozik.")
     if mode not in ("true", "false"):
         raise ServiceError("Hiányzó vagy hibás állapotjelzés. Telepítsd az új backendet a Renderen.")
-    return mode == "true"
+    return mode == "true", response.headers.get("X-Database-Fingerprint")
 
 
 async def redeploy(client: httpx.AsyncClient, service: str) -> None:
@@ -77,18 +103,8 @@ async def maintenance_mode(
         render_client(settings, transport) as client,
         httpx.AsyncClient(base_url=url, timeout=90, transport=transport) as backend,
     ):
-        response = await get_with_retry(client, service)
-        info = render_data(response)
-        details = info.get("serviceDetails")
-        if (
-            info.get("id") != settings.render_service_id
-            or info.get("type") != "web_service"
-            or not isinstance(details, dict)
-            or details.get("url") != url
-        ):
-            raise ServiceError("A Web Service azonosítója és a backend címe nem tartozik össze.")
-
-        current = await read_mode(backend)
+        info = await service_info(client, settings)
+        current, _ = await read_health(backend)
         if action == "status":
             return current
         if action not in ("on", "off"):
@@ -96,14 +112,62 @@ async def maintenance_mode(
         desired = action == "on"
         if current == desired:
             return current
-        if info.get("autoDeployTrigger", info.get("autoDeploy")) not in ("off", "no"):
-            raise ServiceError("A kapcsolás előtt ellenőrizd, hogy az Auto-Deploy ki van kapcsolva.")
+        require_manual_deploy(info)
 
         response = await client.put(
             f"{service}/env-vars/MAINTENANCE_MODE", json={"value": "true" if desired else "false"}
         )
         response.raise_for_status()
         await redeploy(client, service)
-        if await read_mode(backend) != desired:
+        current, _ = await read_health(backend)
+        if current != desired:
             raise ServiceError("A futó backend még nem a kért írástiltással válaszol.")
         return desired
+
+
+async def switch_database(
+    settings: ServiceSettings,
+    target: PostgresDetails,
+    connections: PostgresConnections,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> None:
+    """Visszaállítás után állítsd át a backendet, az írástiltást hagyd bekapcsolva."""
+    database_url = backend_database_url(settings, target, connections)
+    service = f"services/{settings.render_service_id}"
+    # A létrehozáskor megtartjuk a forrás adatbázisnevét.
+    source = database_fingerprint(settings.render_postgres_id, target.database_name)
+    expected = database_fingerprint(target.id, target.database_name)
+
+    async with (
+        render_client(settings, transport) as client,
+        httpx.AsyncClient(
+            base_url=settings.render_backend_url, timeout=90, transport=transport,
+        ) as backend,
+    ):
+        info = await service_info(client, settings)
+        require_manual_deploy(info)
+        if (
+            info.get("ownerId") != target.owner_id
+            or info["serviceDetails"].get("region") != target.region
+        ):
+            raise ServiceError("A backend és az adatbázis munkaterülete vagy régiója eltér.")
+
+        # A régi példány ekkorra már megszűnhetett, ezért itt még nem futtatunk SQL-t.
+        locked, current = await read_health(backend)
+        if not locked:
+            raise ServiceError("Az átállításhoz aktív írástiltás szükséges.")
+        if current not in (source, expected):
+            raise ServiceError("A backend jelenlegi adatbázisa nem azonosítható.")
+
+        if current == source:
+            response = await client.put(
+                f"{service}/env-vars/DATABASE_URL", json={"value": database_url.get_secret_value()}
+            )
+            response.raise_for_status()
+            await redeploy(client, service)
+
+        locked, current = await read_health(backend, check_database=True)
+        if not locked or current != expected:
+            raise ServiceError("Az új adatbázis-kapcsolat vagy az írástiltás nem igazolható.")
+        logger.info("A backend az új adatbázist használja. Az írástiltás aktív.")

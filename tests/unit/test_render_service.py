@@ -8,23 +8,28 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from backend.database import database_fingerprint
 from maintenance.config import ServiceSettings
-from maintenance.providers.service import ServiceError, maintenance_mode
+from maintenance.providers.connections import ConnectionInfoError, PostgresConnections
+from maintenance.providers.render import PostgresDetails
+from maintenance.providers.service import ServiceError, maintenance_mode, switch_database
 
 URL = "https://test.onrender.com"
 SERVICE = "/v1/services/srv-test"
 INFO = {
     "id": "srv-test", "type": "web_service", "autoDeployTrigger": "off",
-    "serviceDetails": {"url": URL},
+    "ownerId": "tea-test", "serviceDetails": {"url": URL, "region": "frankfurt"},
 }
 
 
-def health(mode):
+def health(mode, host=None, component="backend"):
     headers = {} if mode is None else {"X-Maintenance-Mode": mode}
-    return httpx.Response(200, headers=headers, json={"status": "ok", "component": "backend"})
+    if host:
+        headers["X-Database-Fingerprint"] = database_fingerprint(host, "planner")
+    return httpx.Response(200, headers=headers, json={"status": "ok", "component": component})
 
 
-def run(action, *responses):
+def run_operation(operation, args, responses):
     settings = ServiceSettings(
         _env_file=None, render_api_key=SecretStr("test-key"), render_postgres_id="dpg-test",
         render_service_id="srv-test", render_backend_url=URL + "/",
@@ -36,14 +41,18 @@ def run(action, *responses):
         if request.url.host == "api.render.com":
             assert request.headers["Authorization"] == "Bearer test-key"
         else:
-            assert str(request.url) == URL + "/health"
+            assert str(request.url) in (URL + "/health", URL + "/health/db")
             assert "Authorization" not in request.headers
         body = json.loads(request.content) if request.content else None
         calls.append((request.method, request.url.path, body))
         return next(replies)
 
-    result = asyncio.run(maintenance_mode(settings, action, transport=httpx.MockTransport(respond)))
+    result = asyncio.run(operation(settings, *args, transport=httpx.MockTransport(respond)))
     return result, calls
+
+
+def run(action, *responses):
+    return run_operation(maintenance_mode, (action,), responses)
 
 
 @pytest.mark.parametrize(("action", "mode"), [("status", "false"), ("on", "true"), ("off", "false")])
@@ -95,3 +104,61 @@ def test_failed_deploy_or_unchanged_backend_is_not_success(status):
             httpx.Response(201, json={"id": "dep-test"}),
             httpx.Response(200, json={"id": "dep-test", "status": status}), health("false"),
         )
+
+
+def switch(*responses, host="dpg-new"):
+    target = PostgresDetails.model_validate({
+        "id": "dpg-new", "name": "planner", "databaseName": "planner", "status": "available",
+        "plan": "free", "region": "frankfurt", "version": "17", "owner": {"id": "tea-test"},
+    })
+    connections = PostgresConnections(
+        internal_url=SecretStr(f"postgresql://test:fake-pass@{host}/planner"),
+        external_url=SecretStr("external-url-must-not-be-used"),
+    )
+    _, calls = run_operation(switch_database, (target, connections), responses)
+    return calls
+
+
+def deploy_responses():
+    return [
+        httpx.Response(200, json=INFO), health("true", "dpg-test"),
+        httpx.Response(200), httpx.Response(201, json={"id": "dep-new"}),
+        httpx.Response(200, json={"id": "dep-new", "status": "live"}),
+    ]
+
+
+def test_switch_only_updates_database_url_and_verifies_connection(caplog):
+    calls = switch(*deploy_responses(), health("true", "dpg-new", "database"))
+    assert calls == [
+        ("GET", SERVICE, None),
+        ("GET", "/health", None),
+        ("PUT", SERVICE + "/env-vars/DATABASE_URL",
+         {"value": "postgresql+psycopg://test:fake-pass@dpg-new/planner?sslmode=require"}),
+        ("POST", SERVICE + "/deploys", {"deployMode": "deploy_only"}),
+        ("GET", SERVICE + "/deploys/dep-new", None),
+        ("GET", "/health/db", None),
+    ]
+    assert "fake-pass" not in caplog.text
+
+
+def test_switch_already_done_only_verifies():
+    calls = switch(httpx.Response(200, json=INFO), health("true", "dpg-new"),
+                   health("true", "dpg-new", "database"))
+    assert [method for method, _, _ in calls] == ["GET", "GET", "GET"]
+
+
+def test_switch_stops_before_updating_wrong_service_or_database():
+    with pytest.raises(ConnectionInfoError):
+        switch(host="dpg-test")
+    with pytest.raises(ServiceError, match="munkaterülete"):
+        switch(httpx.Response(200, json={**INFO, "ownerId": "tea-other"}))
+    with pytest.raises(ServiceError, match="írástiltás"):
+        switch(httpx.Response(200, json=INFO), health("false"))
+    with pytest.raises(ServiceError, match="azonosítható"):
+        switch(httpx.Response(200, json=INFO), health("true", "dpg-other"))
+
+
+@pytest.mark.parametrize(("mode", "host"), [("true", "dpg-test"), ("false", "dpg-new"), ("true", None)])
+def test_live_deploy_requires_verified_target_and_maintenance(mode, host):
+    with pytest.raises(ServiceError, match="nem igazolható"):
+        switch(*deploy_responses(), health(mode, host, "database"))

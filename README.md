@@ -166,10 +166,12 @@ A GitHub-tárolóhoz kapcsolt Render **Web Service** beállításai:
 | Python-verzió | `.python-version`: `3.14.7`; az esetleges `PYTHON_VERSION` is ezzel egyezzen |
 | Build Command | `python -m pip install -r requirements.txt` |
 | Start Command | `python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
-| Health Check Path | `/health/db` |
+| Health Check Path | `/health` |
 | Auto-Deploy | `Off`; később `Manual Deploy → Deploy latest commit` |
 
-A `DATABASE_URL` valódi értékét kézzel, a Render **Environment** beállításaiban adjuk meg.
+Az első telepítéskor a `DATABASE_URL` értékét kézzel, a Render **Environment** beállításaiban adjuk meg.
+
+Adatbáziscsere előtt a Render **Health Check Path** értéke legyen `/health`. Így a backend a két adatbázis közötti átmenetben is elérhető maradhat. A `/health/db` ilyenkor hibát jelezhet, ami miatt a [Render leállíthatja a forgalmat](https://render.com/docs/health-checks).
 
 A **Streamlit Community Cloud** telepítéséhez válaszd a `trezbal/study-load-planner` tároló `main` ágát, a `frontend/app.py` belépési pontot és a Python 3.14-et. Az **Advanced settings → Secrets** mezőben add meg a backend címét és az indítási késleltetéshez igazított időkorlátot.
 
@@ -224,7 +226,9 @@ A mentéshez a `.env.render` fájlban a forrás `RENDER_POSTGRES_ID` azonosító
 
 A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `postgres:17.6-bookworm` konténerben létrehozza a sémát, visszatölti az adatokat és beállítja az azonosítók számlálóit. Összeveti az összes rekordot, a kapcsolatokat és a terhelést a mentés UTC-napjával és napi 2 órával. Az új azonosítókat próbabeszúrással ellenőrzi. A végén a próbakonténer megszűnik, a mentés megmarad. A fejlesztői adatbázis változatlan.
 
-A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés előtt az írástiltás bekapcsolása után még meg kell várni a [korábbi példány leállását](https://render.com/docs/deploys). A `--maintenance on` csak az új backend állapotát igazolja. Az adatbázis automatikus cseréje és a felhős cserepróba még hátravan.
+A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés előtt az írástiltás bekapcsolása után még meg kell várni a [korábbi példány leállását](https://render.com/docs/deploys). A `--maintenance on` csak az új backend állapotát igazolja.
+
+Visszatöltés után a [`switch_database()`](maintenance/providers/service.py) az új példány belső címére állítja a backend `DATABASE_URL` változóját. A telepítés után a `/health/db` SQL-lekérdezéssel ellenőrzi a kapcsolatot. Karbantartás alatt az `X-Database-Fingerprint` fejléc a gépnév és az adatbázisnév SHA-256 lenyomatát tartalmazza. A program ellenőrzi a cél egyezését és bekapcsolva hagyja az írástiltást. A teljes cserefolyamat összekötése és a felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 

@@ -63,6 +63,15 @@ def restore_url(
     return _checked_url(connections.external_url.get_secret_value(), target, internal=False)
 
 
+def backend_database_url(
+    settings: MaintenanceSettings, target: PostgresDetails, connections: PostgresConnections,
+) -> SecretStr:
+    """A backend kizárólag az ellenőrzött új példány belső címét kapja meg."""
+    validate_target(settings, target)
+    url = _checked_url(connections.internal_url.get_secret_value(), target, internal=True)
+    return SecretStr(url.render_as_string(hide_password=False))
+
+
 async def get_postgres_connections(
     settings: MaintenanceSettings,
     target: PostgresDetails,
