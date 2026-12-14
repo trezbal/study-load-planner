@@ -10,8 +10,9 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from maintenance.backup import BackupError, backup_render, load_backup
-from maintenance.config import BackupSettings, MaintenanceSettings
+from maintenance.config import BackupSettings, MaintenanceSettings, ServiceSettings
 from maintenance.local_restore import verify_locally
+from maintenance.providers.service import Action, ServiceError, maintenance_mode
 from maintenance.scheduler import check_once, watch
 
 logger = logging.getLogger("maintenance")
@@ -38,6 +39,28 @@ def run_backup(path: Path | None) -> int:
     return 1
 
 
+def run_service(settings: ServiceSettings, action: Action) -> int:
+    """A hibákból csak a titokmentes összefoglalót írjuk ki."""
+    try:
+        enabled = asyncio.run(maintenance_mode(settings, action))
+    except ServiceError as error:
+        logger.error("%s", error)
+    except httpx.HTTPStatusError as error:
+        logger.error("HTTP %s. Ellenőrizd a szolgáltatást és a kulcs jogosultságait.",
+                     error.response.status_code)
+    except (httpx.RequestError, TimeoutError, KeyboardInterrupt):
+        logger.error("A felhős ellenőrzés megszakadt vagy túllépte az időkorlátot.")
+    except ValueError:
+        logger.error("Érvénytelen válasz érkezett a felhős ellenőrzéskor.")
+    else:
+        logger.info("A futó backend írástiltása: %s.", "bekapcsolva" if enabled else "kikapcsolva")
+        return 0
+    if action != "status":
+        logger.warning("Újabb kapcsolás előtt ellenőrizd a Renderen a MAINTENANCE_MODE értékét "
+                       "és a legutóbbi telepítést.")
+    return 1
+
+
 def main() -> int:
     """Alapértelmezésben csak egyszer kérdezd le a Render állapotát."""
     parser = argparse.ArgumentParser(description="Render PostgreSQL karbantartása")
@@ -45,6 +68,8 @@ def main() -> int:
     mode.add_argument("--watch", action="store_true", help="Időzített állapotellenőrzés")
     mode.add_argument("--backup", action="store_true", help="Mentés és helyi próbavisszaállítás")
     mode.add_argument("--test-restore", type=Path, metavar="FÁJL", help="Mentés helyi próbája")
+    mode.add_argument("--maintenance", choices=("status", "on", "off"),
+                      help="A felhős backend írástiltásának lekérdezése vagy kapcsolása")
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -57,6 +82,8 @@ def main() -> int:
 
     try:
         # A beállításokat a környezet és a .env.render adja, kézi felülírás nélkül.
+        if args.maintenance:
+            return run_service(ServiceSettings.model_validate({}), args.maintenance)
         settings = MaintenanceSettings.model_validate({})
     except ValidationError as error:
         for issue in error.errors(include_input=False):

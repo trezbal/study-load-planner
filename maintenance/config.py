@@ -39,3 +39,10 @@ class MaintenanceSettings(RenderSettings):
         if not key or any(char.isspace() for char in key):
             raise ValueError("Az API-kulcs üres vagy szóközt tartalmaz.")
         return value
+
+
+class ServiceSettings(MaintenanceSettings):
+    """Csak a felhős backend karbantartási módjához szükséges további adatok."""
+
+    render_service_id: str = Field(pattern=r"^srv-[a-z0-9]+$")
+    render_backend_url: str = Field(pattern=r"^https://[a-z0-9-]+[.]onrender[.]com/?$")

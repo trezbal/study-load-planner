@@ -1,4 +1,4 @@
-"""A Render PostgreSQL-példány állapotának lekérdezése."""
+"""Render API-kliens és a PostgreSQL-példány állapotának lekérdezése."""
 
 import asyncio
 import logging
@@ -23,7 +23,19 @@ class PostgresStatus(BaseModel):
     expires_at: AwareDatetime | None = Field(default=None, alias="expiresAt")
 
 
-async def _get_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
+def render_client(
+    settings: MaintenanceSettings, transport: httpx.AsyncBaseTransport | None = None,
+) -> httpx.AsyncClient:
+    """A hitelesített klienst csak a Render API-hoz használjuk."""
+    return httpx.AsyncClient(
+        base_url="https://api.render.com/v1/",
+        headers={"Authorization": f"Bearer {settings.render_api_key.get_secret_value()}"},
+        timeout=10,
+        transport=transport,
+    )
+
+
+async def get_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
     """Átmeneti hiba után egy, majd két másodperc múlva próbáld újra a GET-et."""
     attempt = 1
     while True:
@@ -48,10 +60,8 @@ async def get_postgres_status(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> PostgresStatus:
     """Kérdezd le és ellenőrizd a beállított adatbázispéldány állapotát."""
-    url = f"https://api.render.com/v1/postgres/{settings.render_postgres_id}"
-    headers = {"Authorization": f"Bearer {settings.render_api_key.get_secret_value()}"}
-    async with httpx.AsyncClient(headers=headers, timeout=10, transport=transport) as client:
-        response = await _get_with_retry(client, url)
+    async with render_client(settings, transport) as client:
+        response = await get_with_retry(client, f"postgres/{settings.render_postgres_id}")
 
     database = PostgresStatus.model_validate_json(response.content)
     if database.id != settings.render_postgres_id:

@@ -20,7 +20,7 @@ Adatút: **Streamlit → FastAPI → szolgáltatásréteg → SQLAlchemy → Pos
 | --- | --- |
 | `backend/` | API-végpontok, Pydantic-sémák, ORM-modellek és feldolgozás |
 | `frontend/` | Háromoldalas Streamlit-felület, külön HTTP-klienssel |
-| `maintenance/` | Időzített Render-ellenőrzés, adatmentés és helyi próbavisszaállítás |
+| `maintenance/` | Időzített Render-ellenőrzés, írástiltás, adatmentés és helyi próbavisszaállítás |
 | `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
 | `docs/` | A későbbi részletes ellenőrzési eredmények és naplók helye |
 
@@ -205,6 +205,16 @@ Helyi próbához állítsd le a futó alkalmazást, majd indítsd a `MAINTENANCE
 
 A próbát a `Ctrl+C` után a szokásos `mise run start` paranccsal zárhatod le. A tartós beállítás helye a backend helyi `.env` fájlja vagy a Render szolgáltatás környezete. A változtatás a backend újraindításakor lép életbe. A helyi próba a felhős backend írásait nem tiltja le.
 
+**Felhős kapcsolás** előtt egyszer telepítsd a `/health` válaszában az `X-Maintenance-Mode` fejlécet küldő verziót a Renderen (`Manual Deploy → Deploy latest commit`). Az Auto-Deploy maradjon `Off`. A helyi `.env.render` fájlban add meg a Web Service `srv-` kezdetű `RENDER_SERVICE_ID` azonosítóját és a nyilvános `RENDER_BACKEND_URL` címet a [minta](.env.render.example) szerint.
+
+| Parancs | Hatás | A Render-kulcs [további jogosultságai](https://render.com/docs/api-keys) |
+| --- | --- | --- |
+| `.venv/bin/python -m maintenance --maintenance status` | Ellenőrzi a szolgáltatást és kiolvassa az aktuális írástiltást | Web and private services… → Read |
+| `.venv/bin/python -m maintenance --maintenance on` | Bekapcsolja az írástiltást | A fentieken felül Environment variables and secret files → Write, Deployment information → Read, Run deployments → Run |
+| `.venv/bin/python -m maintenance --maintenance off` | Újra engedélyezi az írást | Ugyanaz, mint az `on` esetén |
+
+Változáskor a program [beállítja a MAINTENANCE_MODE értékét](https://api-docs.render.com/reference/update-env-var), [újra telepíti a meglévő buildet](https://api-docs.render.com/reference/create-deploy), majd a `/health` válaszával ellenőrzi a hatást. Megszakításkor a mentett beállítás eltérhet a futó verzióétól. Újabb kapcsolás előtt ellenőrizd a Renderen az Environment és az Events lapot. Az ütemező csak olvas.
+
 Az író API-kérések [megosztott PostgreSQL-zárat](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS) tartanak a tranzakció végéig. A mentés külön tranzakcióban legfeljebb 15 másodpercig vár a kizárólagos zárra. Ha nem kapja meg, leáll. A pillanatképet a várakozás után olvassa be.
 
 ### Mentés és helyi próba
@@ -213,7 +223,7 @@ A mentéshez a `.env.render` fájlban a forrás `RENDER_POSTGRES_ID` azonosító
 
 A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `postgres:17.6-bookworm` konténerben létrehozza a sémát, visszatölti az adatokat és beállítja az azonosítók számlálóit. Összeveti az összes rekordot, a kapcsolatokat és a terhelést a mentés UTC-napjával és napi 2 órával. Az új azonosítókat próbabeszúrással ellenőrzi. A végén a próbakonténer megszűnik, a mentés megmarad. A fejlesztői adatbázis változatlan.
 
-A `--backup` önmagában nem kapcsolja be az írástiltást. Példánycsere előtt a felhős backenden is be kell kapcsolni a karbantartási módot, és meg kell várni a korábbi példány leállását. A végső mentés csak ezután készülhet. Az automatikus Render-átállítás és a felhős cserepróba még hátravan.
+A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés előtt az írástiltás bekapcsolása után még meg kell várni a [korábbi példány leállását](https://render.com/docs/deploys). A `--maintenance on` csak az új backend állapotát igazolja. Az adatbázis automatikus cseréje és a felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 

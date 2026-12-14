@@ -23,6 +23,7 @@ def test_maintenance_blocks_writes_but_keeps_planning_available(monkeypatch):
     try:
         initialize_database(engine)
         with TestClient(app) as client:
+            assert client.get("/health").headers["X-Maintenance-Mode"] == "false"
             subject = client.post("/subjects", json={"name": "Analízis"}).json()
             payload = {
                 "subject_id": subject["id"], "title": "ZH", "task_type": "zh",
@@ -44,7 +45,10 @@ def test_maintenance_blocks_writes_but_keeps_planning_available(monkeypatch):
 
             assert client.get("/subjects").json() == [subject]
             assert client.get("/tasks").json() == [task]
-            assert client.get("/health").status_code == 200
+            health = client.get("/health")
+            assert health.status_code == 200
+            assert health.headers["X-Maintenance-Mode"] == "true"
+            assert health.headers["Cache-Control"] == "no-store"
             assert client.get("/health/db").status_code == 200
             analysis = client.post("/planning/analyze", json={
                 "reference_date": "2026-12-17", "daily_capacity_hours": 2,
@@ -57,6 +61,7 @@ def test_maintenance_blocks_writes_but_keeps_planning_available(monkeypatch):
 
         monkeypatch.setenv("MAINTENANCE_MODE", "false")
         with TestClient(app) as client:
+            assert client.get("/health").headers["X-Maintenance-Mode"] == "false"
             assert client.post("/subjects", json={"name": "Algebra"}).status_code == 201
     finally:
         engine.dispose()

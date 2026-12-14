@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import logging
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -49,8 +49,10 @@ app.include_router(planning_router)
 
 
 @app.get("/health", response_model=HealthResponse)
-def health() -> HealthResponse:
+def health(response: Response) -> HealthResponse:
     """Ellenőrizd a backend elérhetőségét adatbázis nélkül."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Maintenance-Mode"] = "true" if get_settings().maintenance_mode else "false"
     return HealthResponse(status="ok", component="backend")
 
 
