@@ -20,7 +20,9 @@ from backend.models.task import Task, TaskType
 from backend.schemas.planning import PlanningRequest, PlanningResponse
 from backend.schemas.subject import SubjectRead
 from backend.services.planning_service import PlanningService
-from maintenance.config import BackupSettings
+from maintenance.config import BackupSettings, MaintenanceSettings
+from maintenance.providers.connections import ConnectionInfoError, PostgresConnections, restore_url
+from maintenance.providers.render import PostgresDetails
 
 BACKUP_DIR = Path(__file__).resolve().parents[1] / "backups"
 
@@ -113,13 +115,18 @@ def render_source_url(settings: BackupSettings) -> URL:
     return url
 
 
-def backup_render(settings: BackupSettings) -> Path:
-    """A kiválasztott Render-adatbázisból csak olvasó tranzakcióval ments."""
-    source = create_engine(
-        render_source_url(settings),
+def _render_engine(url: URL) -> Engine:
+    """A mentés és a visszatöltés azonos időkorlátokat használ."""
+    return create_engine(
+        url,
         hide_parameters=True,
         connect_args={"connect_timeout": 10, "options": "-c statement_timeout=30000"},
     )
+
+
+def backup_render(settings: BackupSettings) -> Path:
+    """A kiválasztott Render-adatbázisból csak olvasó tranzakcióval ments."""
+    source = _render_engine(render_source_url(settings))
     try:
         return create_backup(source, settings.render_postgres_id)
     finally:
@@ -172,6 +179,31 @@ def load_backup(path: Path) -> Backup:
         return Backup.model_validate_json(data)
     except (OSError, UnicodeError, ValidationError):
         raise BackupError("A mentés hiányos, olvashatatlan vagy hibás formátumú.") from None
+
+
+def restore_render(
+    settings: MaintenanceSettings,
+    target: PostgresDetails,
+    connections: PostgresConnections,
+    path: Path,
+) -> None:
+    """Csak a beállított forrás ellenőrzött mentését töltsd az új Render-példányba."""
+    backup = load_backup(path)
+    if backup.source_id != settings.render_postgres_id:
+        raise BackupError("A mentés másik forrásadatbázisból származik.")
+
+    try:
+        url = restore_url(settings, target, connections)
+    except ConnectionInfoError as error:
+        raise BackupError(str(error)) from None
+
+    engine = _render_engine(url)
+    try:
+        restore_backup(engine, backup)
+    except (SQLAlchemyError, ValidationError):
+        raise BackupError("Az új Render-adatbázis visszaállítása sikertelen.") from None
+    finally:
+        engine.dispose()
 
 
 def restore_backup(target: Engine, backup: Backup) -> None:

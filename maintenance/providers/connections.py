@@ -22,9 +22,18 @@ class ConnectionInfoError(Exception):
     """A kapcsolati adatok nélkül is megjeleníthető hiba."""
 
 
+def validate_target(settings: MaintenanceSettings, target: PostgresDetails) -> None:
+    """A forrást akkor se használjuk célként, ha még elérhető."""
+    if target.id == settings.render_postgres_id or target.status != "available" or target.plan != "free":
+        raise ConnectionInfoError("A cél csak az új, elérhető Free példány lehet.")
+
+
 def _checked_url(address: str, target: PostgresDetails, *, internal: bool) -> URL:
     """Csak a kiválasztott példány közvetlen, TLS-t használó címét fogadjuk el."""
-    url = make_url(address)
+    try:
+        url = make_url(address)
+    except (ArgumentError, ValueError, TypeError):
+        raise ConnectionInfoError("A Render kapcsolati címe hibás.") from None
     if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
         raise ConnectionInfoError("A kapott cím nem PostgreSQL-kapcsolat.")
     if not url.username or not url.password or url.database != target.database_name:
@@ -46,6 +55,14 @@ def _checked_url(address: str, target: PostgresDetails, *, internal: bool) -> UR
     return url.set(drivername="postgresql+psycopg", query={"sslmode": tls})
 
 
+def restore_url(
+    settings: MaintenanceSettings, target: PostgresDetails, connections: PostgresConnections,
+) -> URL:
+    """Írás előtt ellenőrizd újra, hogy a külső cím az új példányra mutat."""
+    validate_target(settings, target)
+    return _checked_url(connections.external_url.get_secret_value(), target, internal=False)
+
+
 async def get_postgres_connections(
     settings: MaintenanceSettings,
     target: PostgresDetails,
@@ -53,8 +70,7 @@ async def get_postgres_connections(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> PostgresConnections:
     """A wait_for_postgres által ellenőrzött új példányhoz kérj kapcsolati adatokat."""
-    if target.id == settings.render_postgres_id or target.status != "available" or target.plan != "free":
-        raise ConnectionInfoError("Csak az új, elérhető Free példány adatai kérhetők le.")
+    validate_target(settings, target)
 
     async with render_client(settings, transport) as client:
         response = await get_with_retry(client, f"postgres/{target.id}/connection-info")
@@ -63,7 +79,7 @@ async def get_postgres_connections(
         data = response.json()
         external = _checked_url(data["externalConnectionString"], target, internal=False)
         internal = _checked_url(data["internalConnectionString"], target, internal=True)
-    except (ArgumentError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         raise ConnectionInfoError("A Render kapcsolati válasza hiányos vagy hibás.") from None
 
     if external.username != internal.username or external.password != internal.password:
