@@ -1,0 +1,74 @@
+"""Az új Render-adatbázis külső és belső kapcsolati címeinek lekérdezése."""
+
+import httpx
+from pydantic import BaseModel, ConfigDict, SecretStr
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
+
+from maintenance.config import MaintenanceSettings
+from maintenance.providers.render import PostgresDetails, get_with_retry, render_client
+
+
+class PostgresConnections(BaseModel):
+    """A külső cím a visszaállítóhoz, a belső a Renderen futó backendhez kell."""
+
+    model_config = ConfigDict(hide_input_in_errors=True, frozen=True)
+
+    external_url: SecretStr
+    internal_url: SecretStr
+
+
+class ConnectionInfoError(Exception):
+    """A kapcsolati adatok nélkül is megjeleníthető hiba."""
+
+
+def _checked_url(address: str, target: PostgresDetails, *, internal: bool) -> URL:
+    """Csak a kiválasztott példány közvetlen, TLS-t használó címét fogadjuk el."""
+    url = make_url(address)
+    if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
+        raise ConnectionInfoError("A kapott cím nem PostgreSQL-kapcsolat.")
+    if not url.username or not url.password or url.database != target.database_name:
+        raise ConnectionInfoError("Hiányos kapcsolati adatok vagy eltérő adatbázisnév.")
+
+    host = url.host or ""
+    if internal:
+        if host != target.id:
+            raise ConnectionInfoError("A belső cím nem az új példányhoz tartozik.")
+    elif host.split(".")[0] != target.id or not host.endswith(".render.com"):
+        raise ConnectionInfoError("A külső cím nem az új Render-példányhoz tartozik.")
+
+    # A lekérdezési paraméterekkel ne lehessen másik gépet vagy adatbázist megadni.
+    if url.port not in (None, 5432) or set(url.query) - {"sslmode"}:
+        raise ConnectionInfoError("Váratlan port vagy kapcsolati paraméter.")
+    tls = url.query.get("sslmode", "require")
+    if tls != "require" and (internal or tls not in ("verify-ca", "verify-full")):
+        raise ConnectionInfoError("A kapcsolati cím TLS-beállítása hibás.")
+    return url.set(drivername="postgresql+psycopg", query={"sslmode": tls})
+
+
+async def get_postgres_connections(
+    settings: MaintenanceSettings,
+    target: PostgresDetails,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> PostgresConnections:
+    """A wait_for_postgres által ellenőrzött új példányhoz kérj kapcsolati adatokat."""
+    if target.id == settings.render_postgres_id or target.status != "available" or target.plan != "free":
+        raise ConnectionInfoError("Csak az új, elérhető Free példány adatai kérhetők le.")
+
+    async with render_client(settings, transport) as client:
+        response = await get_with_retry(client, f"postgres/{target.id}/connection-info")
+
+    try:
+        data = response.json()
+        external = _checked_url(data["externalConnectionString"], target, internal=False)
+        internal = _checked_url(data["internalConnectionString"], target, internal=True)
+    except (ArgumentError, ValueError, KeyError, TypeError):
+        raise ConnectionInfoError("A Render kapcsolati válasza hiányos vagy hibás.") from None
+
+    if external.username != internal.username or external.password != internal.password:
+        raise ConnectionInfoError("A két cím hitelesítési adatai eltérnek.")
+    return PostgresConnections(
+        external_url=SecretStr(external.render_as_string(hide_password=False)),
+        internal_url=SecretStr(internal.render_as_string(hide_password=False)),
+    )
