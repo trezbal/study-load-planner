@@ -18,8 +18,9 @@ from maintenance.preflight import preflight
 from maintenance.providers.connections import ConnectionInfoError
 from maintenance.providers.render import PostgresCreationError
 from maintenance.providers.service import Action, ServiceError, maintenance_mode
+from maintenance.recovery import find_target
 from maintenance.scheduler import check_once, execute_swap, watch
-from maintenance.state import StateError, Step, read_state
+from maintenance.state import StateError, Step, open_run, read_state
 
 logger = logging.getLogger("maintenance")
 
@@ -100,6 +101,10 @@ def run_swap_command(args: argparse.Namespace) -> int:
         settings = ServiceSettings.model_validate({})
         if args.preflight:
             asyncio.run(preflight(settings))
+        elif args.check_target:
+            with open_run(settings) as run:
+                target = asyncio.run(find_target(run))
+                logger.info("A célpéldány ellenőrzése sikerült. Állapot: %s.", target.status)
         else:
             asyncio.run(execute_swap(
                 settings, args.approve_delete, when=args.swap_at, resume=args.resume,
@@ -124,7 +129,7 @@ def run_swap_command(args: argparse.Namespace) -> int:
         logger.error("Hibás Render-beállítás vagy érvénytelen szolgáltatói válasz.")
     else:
         return 0
-    if not args.preflight:
+    if not (args.preflight or args.check_target):
         logger.warning("Ellenőrizd a --state kimenetét és a Rendert, mielőtt folytatod.")
     return 1
 
@@ -137,6 +142,7 @@ def main() -> int:
     mode.add_argument("--db-info", action="store_true", help="A Render-adatbázis jellemzőinek lekérdezése")
     mode.add_argument("--watch", action="store_true", help="Időzített állapotellenőrzés")
     mode.add_argument("--preflight", action="store_true", help="Csere előtti ellenőrzés felhős írás nélkül")
+    mode.add_argument("--check-target", action="store_true", help="A mentett csere céljának ellenőrzése csak olvasással")
     mode.add_argument("--swap", action="store_true", help="Azonnali tervezett csere a forrás törlésével")
     mode.add_argument("--swap-at", type=datetime.fromisoformat, metavar="IDŐPONT",
                       help="Egyszeri csere a forrás törlésével, ISO 8601 időpont időzónával")
@@ -160,7 +166,7 @@ def main() -> int:
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
-    if swapping or args.preflight:
+    if swapping or args.preflight or args.check_target:
         return run_swap_command(args)
 
     if args.state:

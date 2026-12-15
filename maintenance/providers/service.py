@@ -140,14 +140,14 @@ async def switch_database(
     target: PostgresDetails,
     connections: PostgresConnections,
     *,
+    source_database_name: str,
     check_only: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Visszaállítás után állítsd át a backendet, az írástiltást hagyd bekapcsolva."""
     database_url = backend_database_url(settings, target, connections)
     service = f"services/{settings.render_service_id}"
-    # A létrehozáskor megtartjuk a forrás adatbázisnevét.
-    source = database_fingerprint(settings.render_postgres_id, target.database_name)
+    source = database_fingerprint(settings.render_postgres_id, source_database_name)
     expected = database_fingerprint(target.id, target.database_name)
 
     async with (

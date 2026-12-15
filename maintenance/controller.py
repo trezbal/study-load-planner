@@ -58,7 +58,7 @@ async def _replace_database(
     source = run.state.source
     expected = {database_fingerprint(source.id, source.database_name)}
     if run.state.step in (Step.SWITCHING, Step.SWITCHED) and run.state.target_id:
-        expected.add(database_fingerprint(run.state.target_id, source.database_name))
+        expected.add(database_fingerprint(run.state.target_id, run.state.target_db_name))
     if not locked or current not in expected:
         raise ServiceError("A backend beállítása vagy írástiltása megváltozott.")
 

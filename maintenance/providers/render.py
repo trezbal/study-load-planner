@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 
 import httpx
 from pydantic import AliasPath, AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
@@ -137,6 +138,36 @@ def build_postgres_payload(source: PostgresDetails) -> dict:
     return payload
 
 
+def matches_database_name(requested: str, actual: str) -> bool:
+    """A Render az eredeti névhez aláhúzással elválasztott utótagot adhat."""
+    return actual == requested or (
+        len(actual.encode("utf-8")) <= 63
+        and re.fullmatch(re.escape(requested) + r"_[a-z0-9]+", actual) is not None
+    )
+
+
+def target_differences(
+    expected: PostgresDetails, actual: PostgresDetails, *, allow_suffix: bool = False,
+) -> list[str]:
+    """Csak mezőneveket ad vissza, kapcsolati adatokat vagy hálózatokat nem."""
+    wanted = build_postgres_payload(expected)
+    received = build_postgres_payload(actual)
+    differences = []
+    for key in sorted(wanted.keys() | received.keys()):
+        if wanted.get(key) == received.get(key):
+            continue
+        if key == "databaseName" and allow_suffix and matches_database_name(
+            expected.database_name, actual.database_name,
+        ):
+            continue
+        if key == "ipAllowList" and (
+            [rule["cidrBlock"] for rule in wanted[key]] == [rule["cidrBlock"] for rule in received[key]]
+        ):
+            key = "ipAllowList (csak leírás)"
+        differences.append(key)
+    return differences
+
+
 async def create_postgres(
     settings: MaintenanceSettings,
     source: PostgresDetails,
@@ -162,8 +193,9 @@ async def create_postgres(
 
     if created.id == source.id:
         raise PostgresCreationError("A Render nem adott vissza új adatbázis-azonosítót.")
-    if build_postgres_payload(created) != payload:
-        raise PostgresCreationError("Az új példány beállításai eltérnek a kért beállításoktól.")
+    differences = target_differences(source, created, allow_suffix=True)
+    if differences:
+        raise PostgresCreationError("Az új példány eltérő mezői: " + ", ".join(differences))
     return created
 
 

@@ -37,6 +37,7 @@ class FakeRender:
         self.locked = False
         self.active = "dpg-old"
         self.database = SOURCE
+        self.new_database_name = "planner"
         self.writes = []
         self.interrupt = None
         self.bad_contents = False
@@ -60,7 +61,8 @@ class FakeRender:
                 assert self.database and self.active == self.database["id"]
             headers = {"X-Maintenance-Mode": str(self.locked).lower()}
             if self.locked:
-                headers["X-Database-Fingerprint"] = database_fingerprint(self.active, "planner")
+                name = SOURCE["databaseName"] if self.active == SOURCE["id"] else self.new_database_name
+                headers["X-Database-Fingerprint"] = database_fingerprint(self.active, name)
             return httpx.Response(200, json={"status": "ok", "component": component}, headers=headers)
 
         assert request.url.host == "api.render.com"
@@ -74,7 +76,10 @@ class FakeRender:
                 return httpx.Response(204)
             if path == "/v1/postgres":
                 assert self.database is None and self.locked
-                self.database = {**SOURCE, "id": "dpg-new", "name": json.loads(request.content)["name"]}
+                self.database = {
+                    **SOURCE, "id": "dpg-new", "name": json.loads(request.content)["name"],
+                    "databaseName": self.new_database_name,
+                }
                 if self.interrupt == step:
                     raise httpx.ReadTimeout("Elveszett válasz")
                 return httpx.Response(201, json=self.database)
@@ -84,7 +89,7 @@ class FakeRender:
                     assert read_state().active_id == "dpg-new"
                 return httpx.Response(200)
             if path.endswith("/env-vars/DATABASE_URL"):
-                assert self.locked and "@dpg-new/" in json.loads(request.content)["value"]
+                assert self.locked and f"@dpg-new/{self.new_database_name}?" in json.loads(request.content)["value"]
                 self.active = "dpg-new"
                 return httpx.Response(200)
             assert path == "/v1/services/srv-test/deploys"
@@ -112,10 +117,11 @@ class FakeRender:
             return httpx.Response(200, json=rows)
         if path.endswith("/connection-info"):
             database_id = self.database["id"]
+            name = self.database["databaseName"]
             assert path == f"/v1/postgres/{database_id}/connection-info"
             return httpx.Response(200, json={
-                "externalConnectionString": f"postgresql://test:fake@{database_id}.frankfurt.render.com/planner",
-                "internalConnectionString": f"postgresql://test:fake@{database_id}/planner",
+                "externalConnectionString": f"postgresql://test:fake@{database_id}.frankfurt.render.com/{name}",
+                "internalConnectionString": f"postgresql://test:fake@{database_id}/{name}",
             })
         if self.database is None:
             assert path == "/v1/postgres/dpg-old"
@@ -138,6 +144,7 @@ def scenario(tmp_path, monkeypatch):
     transport = httpx.MockTransport(render.respond)
     monkeypatch.setattr(scheduler, "run_swap", partial(controller.run_swap, transport=transport))
     monkeypatch.setattr(cli, "preflight", partial(preflight.preflight, transport=transport))
+    monkeypatch.setattr(cli, "find_target", partial(cli.find_target, transport=transport))
     monkeypatch.setattr(scheduler, "get_postgres_status",
                         partial(scheduler.get_postgres_status, transport=transport))
     sleep = AsyncMock()
@@ -310,6 +317,56 @@ def test_manual_swap_and_explicit_resume(scenario, monkeypatch):
     assert command(monkeypatch, "--resume", *APPROVAL) == 0
     assert read_state().step == Step.DONE
     assert len(render.writes) == 8
+
+
+def test_check_target_only_reads_and_reports_field_names(scenario, monkeypatch, caplog):
+    run, render, _ = scenario
+    render.interrupt = Step.CREATING
+    with pytest.raises(httpx.ReadTimeout):
+        run()
+    before = read_state()
+    writes = render.writes.copy()
+    assert command(monkeypatch, "--check-target") == 0
+    render.database.update(databaseName="other_private_db", region="oregon")
+    assert command(monkeypatch, "--check-target") == 1
+    assert "databaseName, region" in caplog.text
+    assert "other_private_db" not in caplog.text and "dpg-new" not in caplog.text
+    assert read_state() == before and render.writes == writes
+
+
+def test_resume_old_creating_state_with_render_database_suffix(scenario, monkeypatch, caplog):
+    run, render, target = scenario
+    render.new_database_name = "planner_k2a7"
+    render.interrupt = Step.CREATING
+    with pytest.raises(httpx.ReadTimeout):
+        run()
+    # A korábbi verzió még nem tárolta a cél tényleges belső nevét.
+    path = state.STATE_DIR / "swap.json"
+    old = json.loads(path.read_text())
+    old.pop("target_database_name")
+    path.write_text(json.dumps(old))
+    initial = read_state()
+    assert initial.step == Step.CREATING
+    writes = render.writes.copy()
+    assert command(monkeypatch, "--check-target") == 0
+    assert read_state() == initial and render.writes == writes
+
+    render.interrupt = Step.SWITCHING
+    with pytest.raises(httpx.ReadTimeout):
+        run(resume=True)
+    assert read_state().target_database_name == "planner_k2a7"
+    render.database["databaseName"] = "planner_other"
+    with pytest.raises(StateError, match="databaseName"):
+        run(resume=True)
+    render.database["databaseName"] = "planner_k2a7"
+    result = run(resume=True)
+    assert result.step == Step.DONE and result.run_id == initial.run_id
+    assert not render.locked and render.active == "dpg-new"
+    assert sum(path == "/v1/postgres" for _, path, _ in render.writes) == 1
+    assert sum(method == "DELETE" for method, _, _ in render.writes) == 1
+    assert "planner_k2a7" not in caplog.text
+    with Session(target) as session:
+        assert session.scalars(select(Subject.name)).all() == ["Analízis"]
 
 
 def test_unsafe_cli_inputs_stop_before_writes(scenario, monkeypatch):

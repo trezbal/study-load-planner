@@ -10,6 +10,7 @@ from maintenance.deletion import delete_source
 from maintenance.providers.connections import PostgresConnections
 from maintenance.providers.render import (
     PostgresDetails, build_postgres_payload, create_postgres, get_with_retry, render_client,
+    target_differences,
 )
 from maintenance.providers.service import check_service_for_database, service_info, switch_database
 from maintenance.state import StateError, Step, SwapRun, SwapState
@@ -46,8 +47,10 @@ async def delete_or_check(
 
 
 def _target_template(state: SwapState) -> PostgresDetails:
-    """A Renderen megjelenő név egyedi, az adatbázis belső neve változatlan."""
-    return state.source.model_copy(update={"name": state.target_name})
+    """Az első azonosítás után a Render által kiosztott pontos belső nevet várjuk."""
+    return state.source.model_copy(update={
+        "name": state.target_name, "database_name": state.target_db_name,
+    })
 
 
 async def find_target(
@@ -70,12 +73,13 @@ async def find_target(
         else:
             raise StateError("A cél létrehozása még nem kezdődött meg.")
 
-    if (
-        target.id == state.source.id
-        or (state.target_id and target.id != state.target_id)
-        or build_postgres_payload(target) != build_postgres_payload(_target_template(state))
-    ):
-        raise StateError("A megtalált példány eltér a futásban kijelölt céltól.")
+    if target.id == state.source.id or (state.target_id and target.id != state.target_id):
+        raise StateError("A megtalált példány azonosítója hibás.")
+    differences = target_differences(
+        _target_template(state), target, allow_suffix=state.step == Step.CREATING,
+    )
+    if differences:
+        raise StateError("Az új példány eltérő mezői: " + ", ".join(differences))
     return target
 
 
@@ -90,7 +94,7 @@ async def create_or_find(
         target = await find_target(run, transport=transport)
     else:
         raise StateError("A futás nem a létrehozási lépésnél tart.")
-    run.advance(Step.CREATED, target_id=target.id)
+    run.advance(Step.CREATED, target_id=target.id, target_database_name=target.database_name)
     return target
 
 
@@ -126,5 +130,8 @@ async def switch_or_check(
     resume = run.state.step == Step.SWITCHING
     if not resume:
         run.advance(Step.SWITCHING)
-    await switch_database(run.settings, target, connections, transport=transport, check_only=resume)
+    await switch_database(
+        run.settings, target, connections, source_database_name=run.state.source.database_name,
+        transport=transport, check_only=resume,
+    )
     run.advance(Step.SWITCHED)

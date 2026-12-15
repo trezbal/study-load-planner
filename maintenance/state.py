@@ -15,7 +15,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 
 from maintenance.backup import read_verified_backup
 from maintenance.config import PostgresId, ServiceSettings
-from maintenance.providers.render import PostgresDetails, build_postgres_payload
+from maintenance.providers.render import PostgresDetails, build_postgres_payload, matches_database_name
 
 logger = logging.getLogger(__name__)
 STATE_DIR = Path(__file__).resolve().parents[1] / "maintenance_state"
@@ -63,6 +63,12 @@ class SwapState(BaseModel):
     backup_path: Path | None = None
     backup_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     target_id: PostgresId | None = None
+    target_database_name: str | None = Field(default=None, min_length=1, repr=False)
+
+    @property
+    def target_db_name(self) -> str:
+        """A korábbi állapotfájlokban a célnév mindig megegyezett a forráséval."""
+        return self.target_database_name or self.source.database_name
 
     @property
     def target_name(self) -> str:
@@ -91,6 +97,10 @@ class SwapState(BaseModel):
             raise ValueError("A mentés adatai nem felelnek meg a lépésnek.")
         if needs_target != bool(self.target_id) or self.target_id == self.source.id:
             raise ValueError("Hiányzó vagy hibás célazonosító.")
+        if self.target_database_name is not None and (
+            not needs_target or not matches_database_name(self.source.database_name, self.target_database_name)
+        ):
+            raise ValueError("A mentett céladatbázis neve nem megfelelő.")
         if self.source.plan != "free" or self.source.ip_allow_list is None:
             raise ValueError("A forrás beállításai hiányosak vagy nem megfelelőek.")
         return self
@@ -146,6 +156,7 @@ class SwapRun:
 
     def advance(
         self, step: Step, *, backup_path: Path | None = None, target_id: str | None = None,
+        target_database_name: str | None = None,
     ) -> None:
         self.check_open()
         if STEPS.index(step) != STEPS.index(self.state.step) + 1:
@@ -158,6 +169,7 @@ class SwapRun:
             data["backup_sha256"] = _backup_digest(backup_path, self.state.source.id)
         if step == Step.CREATED:
             data["target_id"] = target_id
+            data["target_database_name"] = target_database_name or self.state.source.database_name
         data.update(step=step, updated_at=datetime.now(UTC))
         try:
             next_state = SwapState.model_validate(data, by_name=True, by_alias=False)

@@ -195,6 +195,7 @@ Az állapotlekérdezéshez a helyi `.env.render` fájlban állítsd be a `RENDER
 | `.venv/bin/python -m maintenance` | Egyetlen ellenőrzés, majd kilépés |
 | `.venv/bin/python -m maintenance --db-info` | A példány neve, csomagja, régiója, PostgreSQL-főverziója, tárhelye (ha ismert), állapota és lejárata. Csak olvas, a kapcsolati adatokat kihagyja. |
 | `.venv/bin/python -m maintenance --state` | Az utoljára mentett példánycsere azonosítója, lépése és időpontja. Helyben fut, Render-kulcs nélkül is használható. |
+| `.venv/bin/python -m maintenance --check-target` | Megkeresi a mentett csere célpéldányát, és eltérésnél csak a mezőneveket írja ki. A Renderen csak olvas, a mentett lépést nem módosítja. |
 | `.venv/bin/python -m maintenance --watch` | Azonnali ellenőrzés, majd ismétlés a `Ctrl+C` leállításig |
 | `.venv/bin/python -m maintenance --preflight` | A csere előfeltételeinek vizsgálata felhős módosítás és csereindítás nélkül |
 | `.venv/bin/python -m maintenance --backup` | Mentés a Render-adatbázisból, majd helyi próbavisszaállítás |
@@ -266,13 +267,15 @@ A [folytatás](maintenance/recovery.py) a mentett lépéstől függ.
 | --- | --- |
 | `locking` | Az írástiltásnak már aktívnak kell lennie a forráson. A leállási időt újra kivárja. |
 | `deleting` | Eltűnt-e a forráspéldány? A törlést nem ismétli meg. |
-| `creating` | A [Render példánylistájában](https://api-docs.render.com/reference/list-postgres) pontosan egy példány felel-e meg a futás egyedi nevének és a kért beállításoknak? Újabb létrehozást nem indít. |
+| `creating` | A [Render példánylistájában](https://api-docs.render.com/reference/list-postgres) pontosan egy példány felel-e meg a futás egyedi nevének és a kért beállításoknak? A `--check-target` ezt külön is ellenőrzi. A `--resume` itt már nem kér újabb létrehozást vagy törlést. |
 | `restoring` | Üres célba visszatölti az adatokat. Már feltöltött célnál csak a mentéssel teljesen egyező tartalmat fogadja el. |
 | `switching` | Az új adatbázist használja-e a backend aktív írástiltás mellett? Új telepítést nem indít. |
 | `verified` | Feloldás előtt újra ellenőrzi a célpéldányt, az írástiltást és az API adatait. |
 | `unlocking` | Ellenőrzi az írástiltás megszűnését és az adatbázis-kapcsolatot. Új telepítést nem indít. |
 
-Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét és a Render eseményeit. A fenti `--resume` az eredeti forrás engedélyével folytatja a mentett futást. Befejezett futásnál már csak az új példány állapotát ellenőrzi. A dokumentált felhős cserepróba még hátravan.
+A példány megjelenített neve és a [belső adatbázisnév](https://render.com/docs/blueprint-spec#databasename) külön mező. Az első azonosításkor a vezérlő elfogadja a kért belső névhez hozzáadott, aláhúzással kezdődő kisbetűs és számjegyes utótagot. Az új példány azonosítójával együtt rögzíti a tényleges belső nevet. Ezután a kapcsolati címeknek és a backend által jelzett adatbázisnak is pontosan ehhez kell illeszkednie.
+
+Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét és a Render eseményeit. A fenti `--resume` az eredeti forrás engedélyével folytatja a mentett futást. A folytatás előtt hagyd változatlanul a helyi `RENDER_POSTGRES_ID` értékét és a mentett állapotot. Befejezett futásnál már csak az új példány állapotát ellenőrzi. A dokumentált felhős cserepróba még hátravan.
 
 ## Források és AI-használat
 

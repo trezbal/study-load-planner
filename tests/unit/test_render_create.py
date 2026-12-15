@@ -54,6 +54,22 @@ def test_create_free_database_uses_only_selected_settings():
     assert database.status == "creating"
 
 
+def test_render_can_append_a_suffix_to_the_requested_database_name():
+    actual = {**TARGET, "databaseName": "planner_db_6a2z"}
+    assert create(lambda request: httpx.Response(201, json=actual)).database_name == "planner_db_6a2z"
+
+
+@pytest.mark.parametrize("change", [
+    {"databaseName": "other_db_6a2z"}, {"databaseName": "planner_db_6a2z/other"},
+    {"databaseName": "planner_db_6a2z", "name": "other"},
+    {"databaseName": "planner_db_6a2z", "owner": {"id": "tea-other"}},
+    {"databaseName": "planner_db_6a2z", "ipAllowList": []},
+])
+def test_suffix_does_not_allow_other_changes(change):
+    with pytest.raises(PostgresCreationError):
+        create(lambda request: httpx.Response(201, json={**TARGET, **change}))
+
+
 def test_empty_allow_list_stays_empty_without_environment():
     source = {**SOURCE, "ipAllowList": [], "environmentId": None}
 

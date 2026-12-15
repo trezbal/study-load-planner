@@ -1,6 +1,7 @@
 """Karbantartási mód hálózat és valódi Render-beállítások nélkül."""
 
 import asyncio
+from functools import partial
 import json
 from unittest.mock import AsyncMock
 
@@ -115,7 +116,8 @@ def switch(*responses, host="dpg-new"):
         internal_url=SecretStr(f"postgresql://test:fake-pass@{host}/planner"),
         external_url=SecretStr("external-url-must-not-be-used"),
     )
-    _, calls = run_operation(switch_database, (target, connections), responses)
+    operation = partial(switch_database, source_database_name="planner")
+    _, calls = run_operation(operation, (target, connections), responses)
     return calls
 
 
