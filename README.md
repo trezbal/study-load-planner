@@ -8,7 +8,7 @@ ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek t�
 - **Feladatok:** tantárgyhoz rendelt ZH vagy beadandó felvitele, listázása, hátralévő idejének és készültségének módosítása. A fontosság 1–5; készre jelöléskor a hátralévő idő nulla lesz.
 - **Terheléstervezés:** kezdő dátum és napi tanulási keret alapján javasolt sorrend, határidőnkénti összesítés és diagram. A lejárt feladatok külön listába kerülnek.
 
-Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A GitHub Actions és a felhős adatbáziscsere megvalósítása és igazolása még hátravan.
+Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A [2026. december 15-i felhős cserepróba](docs/csereproba.md) sikeresen lezárult. A GitHub Actions beállítása még hátravan.
 
 [Projektterv](PROJEKTTERV.md) · [Feladatkiírás](Python_Beadandó.pdf)
 
@@ -22,7 +22,7 @@ Adatút: **Streamlit → FastAPI → szolgáltatásréteg → SQLAlchemy → Pos
 | `frontend/` | Háromoldalas Streamlit-felület, külön HTTP-klienssel |
 | `maintenance/` | Időzített Render-ellenőrzés, írástiltás, adatmentés és helyi próbavisszaállítás |
 | `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
-| `docs/` | A későbbi részletes ellenőrzési eredmények és naplók helye |
+| `docs/` | A felhős cserepróba eredménye és szűrt naplója |
 
 A `Subject` a tantárgyakat, a `Task` a hozzájuk tartozó feladatokat tárolja idegen kulcsos kapcsolattal. Az API kérésenként külön SQLAlchemy-munkamenetet használ; a mentést commit, hibánál rollback követi. Az adatok saját felhasználói adatbevitelből származnak. A tesztadatok fiktívek, a bemutatóhoz a felületen is felvihetők.
 
@@ -275,7 +275,9 @@ A [folytatás](maintenance/recovery.py) a mentett lépéstől függ.
 
 A példány megjelenített neve és a [belső adatbázisnév](https://render.com/docs/blueprint-spec#databasename) külön mező. Az első azonosításkor a vezérlő elfogadja a kért belső névhez hozzáadott, aláhúzással kezdődő kisbetűs és számjegyes utótagot. Az új példány azonosítójával együtt rögzíti a tényleges belső nevet. Ezután a kapcsolati címeknek és a backend által jelzett adatbázisnak is pontosan ehhez kell illeszkednie.
 
-Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét és a Render eseményeit. A fenti `--resume` az eredeti forrás engedélyével folytatja a mentett futást. A folytatás előtt hagyd változatlanul a helyi `RENDER_POSTGRES_ID` értékét és a mentett állapotot. Befejezett futásnál már csak az új példány állapotát ellenőrzi. A dokumentált felhős cserepróba még hátravan.
+Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét és a Render eseményeit. A fenti `--resume` az eredeti forrás engedélyével folytatja a mentett futást. A folytatás előtt hagyd változatlanul a helyi `RENDER_POSTGRES_ID` értékét és a mentett állapotot. Befejezett futásnál már csak az új példány állapotát ellenőrzi.
+
+A [felhős cserepróba naplója és eredménye](docs/csereproba.md) bemutatja, hogyan folytatódott a megszakított futás a már létrehozott példánnyal.
 
 ## Források és AI-használat
 
