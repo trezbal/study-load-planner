@@ -39,6 +39,7 @@ tmp/
 .vscode/
 .DS_Store
 
-# Personal checklist
+# Local assignment and personal checklist
+/Python_Beadandó.pdf
 /TODO.md
 .start.lock

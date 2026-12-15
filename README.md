@@ -10,7 +10,7 @@ ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek t�
 
 Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A [2026. december 15-i felhős cserepróba](docs/csereproba.md) sikeresen lezárult. A [GitHub Actions](#tesztelés-és-ci) minden push után lefuttatja a teljes tesztcsomagot.
 
-[Projektterv](PROJEKTTERV.md) · [Feladatkiírás](Python_Beadandó.pdf)
+[Projektterv](PROJEKTTERV.md)
 
 ## Felépítés és adatforrás
 
@@ -136,7 +136,9 @@ python -m pytest
 
 A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket; több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
 
-A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják. A [vezérlő tesztje](tests/integration/test_controller.py) helyi SQLite-adatbázisokkal és szimulált HTTP-válaszokkal futtatja végig a cserét és a [megszakítás utáni folytatást](tests/integration/test_recovery.py). Külön is futtatható a `.venv/bin/python -m pytest -q tests/integration/test_controller.py` paranccsal.
+A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. Külön [egységteszt](tests/unit/test_render_create.py) igazolja, hogy félbeszakadt létrehozás után a program megkeresi a meglévő példányt, és nem küld újabb létrehozási kérést. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják.
+
+A [vezérlő tesztje](tests/integration/test_controller.py) helyi SQLite-adatbázisokkal és szimulált HTTP-válaszokkal futtatja végig a cserét és a [megszakítás utáni folytatást](tests/integration/test_recovery.py). Külön is futtatható a `.venv/bin/python -m pytest -q tests/integration/test_controller.py` paranccsal.
 
 ### GitHub Actions és a hibajavítás igazolása
 
@@ -294,6 +296,6 @@ A [felhős cserepróba naplója és eredménye](docs/csereproba.md) bemutatja, h
 
 ## Források és AI-használat
 
-A feladat alapja a fent hivatkozott beadandó és a [projektterv](PROJEKTTERV.md). A technológiai útmutatókhoz a [FastAPI](https://fastapi.tiangolo.com/), [Streamlit](https://docs.streamlit.io/), [SQLAlchemy](https://docs.sqlalchemy.org/) és [mise](https://mise.jdx.dev/) hivatalos dokumentációját használjuk.
+A feladat alapja a Multi paradigmás programozási nyelvek tárgy Python-beadandójának kiírása és a [projektterv](PROJEKTTERV.md). A technológiai útmutatókhoz a [FastAPI](https://fastapi.tiangolo.com/), [Streamlit](https://docs.streamlit.io/), [SQLAlchemy](https://docs.sqlalchemy.org/) és [mise](https://mise.jdx.dev/) hivatalos dokumentációját használjuk.
 
 **OpenAI Codex** segített a tervezésben, kódolásban, tesztelésben, dokumentációban és a felhős telepítés előkészítésében. Az eredményeket kódáttekintéssel, automatizált tesztekkel, kézzel levezetett számítási példákkal és helyi felületi próbákkal ellenőriztük. A generált kód megértése és a bemutatási felkészülés a munka része. Valódi jelszót, API-kulcsot és bizalmas adatot nem adunk át AI-eszköznek.

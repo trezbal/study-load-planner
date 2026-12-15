@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock, Mock, call
 
 import httpx
 import pytest
@@ -13,6 +13,8 @@ from maintenance.providers import render
 from maintenance.providers.render import (
     PostgresCreationError, PostgresDetails, create_postgres, wait_for_postgres,
 )
+from maintenance.recovery import create_or_find
+from maintenance.state import Step, SwapRun
 
 SOURCE = {
     "id": "dpg-source", "status": "available", "name": "planner",
@@ -101,6 +103,31 @@ def test_timeout_does_not_repeat_post():
     with pytest.raises(httpx.ReadTimeout):
         create(respond)
     respond.assert_awaited_once()
+
+
+def test_resume_interrupted_creation_finds_existing_database_without_post():
+    """Az előző létrehozási kérés válasza elveszett, de a Render már létrehozta a célt."""
+    run = Mock(spec=SwapRun, settings=render_settings())
+    run.state = Mock(
+        step=Step.CREATING, source=PostgresDetails.model_validate(SOURCE),
+        target_id=None, target_name="planner-test", target_db_name="planner_db",
+    )
+    target = {**TARGET, "name": "planner-test", "databaseName": "planner_db_6a2z"}
+    methods = []
+
+    def respond(request):
+        methods.append(request.method)
+        assert request.url.path == "/v1/postgres"
+        assert request.url.params["ownerId"] == "tea-test"
+        assert request.url.params["name"] == "planner-test"
+        return httpx.Response(200, json=[{"postgres": target}])
+
+    asyncio.run(create_or_find(run, transport=httpx.MockTransport(respond)))
+
+    assert methods == ["GET"]
+    run.advance.assert_called_once_with(
+        Step.CREATED, target_id="dpg-new", target_database_name="planner_db_6a2z",
+    )
 
 
 def test_wait_polls_only_new_database_and_retries_temporary_error(monkeypatch):
