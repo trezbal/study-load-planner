@@ -1,51 +1,20 @@
 # Study Load Planner
 
-ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek tárgy Python-beadandójához. A feladatok becsült munkaigényét összeveti a határidőkig rendelkezésre álló tanulási idővel.
+[Élő alkalmazás](https://study-load-planner-gnno3fxa4xebnqfrbyfngd.streamlit.app/) · [API-dokumentáció](https://study-load-planner-api.onrender.com/docs) · [GitHub Actions](https://github.com/trezbal/study-load-planner/actions) · [Felhős cserepróba](docs/csereproba.md)
 
-## Funkciók és állapot
+A tervező megmutatja, hogy a napi tanulási keretedből jut-e elég idő a ZH-kra és a beadandókra. Ha valamelyik határidőig kevés az idő, azt is látod, hány óra hiányzik.
 
-- **Tantárgyak:** felvitel, listázás és átnevezés.
-- **Feladatok:** tantárgyhoz rendelt ZH vagy beadandó felvitele, listázása, hátralévő idejének és készültségének módosítása. A fontosság 1–5; készre jelöléskor a hátralévő idő nulla lesz.
-- **Terheléstervezés:** kezdő dátum és napi tanulási keret alapján javasolt sorrend, határidőnkénti összesítés és diagram. A lejárt feladatok külön listába kerülnek.
+1. A **Tantárgyak** oldalon vegyél fel egy tantárgyat. Később át is nevezheted.
+2. A **Feladatok** oldalon rögzíts egy ZH-t vagy beadandót. Add meg a határidőt, a hátralévő órákat és a fontosságot 1-től 5-ig. A becslést később módosíthatod. Ha késznek jelölöd a feladatot, a hátralévő idő nullára csökken.
+3. A **Terheléstervezés** oldalon válassz kezdőnapot és napi órakeretet. A javasolt sorrend mellett táblázat és diagram mutatja a terhelést határidőnként. A lejárt feladatok külön listába kerülnek.
 
-Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A [2026. december 15-i felhős cserepróba](docs/csereproba.md) sikeresen lezárult. A [GitHub Actions](#tesztelés-és-ci) minden push után lefuttatja a teljes tesztcsomagot.
+Az élő bemutatóban csak fiktív adatokat használj. Az első kérésnél a Renderen futó backend indítása körülbelül egy percet is igénybe vehet.
 
-[Projektterv](PROJEKTTERV.md)
+## Helyi gyorsindítás
 
-## Felépítés és adatforrás
+Az alábbi parancsokhoz macOS, [mise](https://mise.jdx.dev/) és futó Docker szükséges. A mise telepíti a Python 3.14.7-et. Ha már telepítetted ezt a Python-verziót, az első lenyitható szakaszban megtalálod a mise nélküli indítást is. Az alkalmazás helyben Render-fiók nélkül is működik.
 
-Adatút: **Streamlit → FastAPI → szolgáltatásréteg → SQLAlchemy → PostgreSQL → API-válasz → Streamlit**. A frontend az API-t hívja; a számítás adatbázistól független függvényekben történik.
-
-| Mappa | Szerep |
-| --- | --- |
-| `backend/` | API-végpontok, Pydantic-sémák, ORM-modellek és feldolgozás |
-| `frontend/` | Háromoldalas Streamlit-felület, külön HTTP-klienssel |
-| `maintenance/` | Időzített Render-ellenőrzés, írástiltás, adatmentés és helyi próbavisszaállítás |
-| `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
-| `docs/` | A felhős cserepróba eredménye és szűrt naplója |
-
-A `Subject` a tantárgyakat, a `Task` a hozzájuk tartozó feladatokat tárolja idegen kulcsos kapcsolattal. Az API kérésenként külön SQLAlchemy-munkamenetet használ; a mentést commit, hibánál rollback követi. Az adatok saját felhasználói adatbevitelből származnak. A tesztadatok fiktívek, a bemutatóhoz a felületen is felvihetők.
-
-## Terhelésszámítás
-
-A bemenet a feladatlista, a referencia-dátum és egy pozitív, véges napi órakeret. A feladathoz nemnegatív hátralévő munkaidő tartozik.
-
-1. A kész feladatok kimaradnak; a referencia-dátum előtti, befejezetlen feladatok külön lejárt listába kerülnek.
-2. A többit határidő, csökkenő fontosság, majd növekvő azonosító szerint rendezzük.
-3. Határidőnként összegezzük az addig esedékes munkát, és összevetjük az addigi tanulási kapacitással.
-4. A hiány a szükséges és a rendelkezésre álló idő különbsége, legalább nulla.
-
-A kezdőnap és a határidő napja is beleszámít, hétvégén is azonos napi kerettel. A `task_hours` az adott határidő feladataié, a `required_hours` az addig összesített munka. A lejárt feladatok egyik összegbe sem kerülnek. Az órákat `Decimal` típussal számoljuk, az adatbázis két tizedesjeggyel tárolja.
-
-**Kézzel ellenőrizhető példa:** kezdőnap 2026-10-17, határidő 2026-10-21, napi keret 2 óra. Egy 6 órás beadandó és egy 7 órás ZH-felkészülés összesen 13 órát igényel; az 5 nap kapacitása 10 óra, tehát a hiány 3 óra. A felületen két ilyen feladat rögzítésével és e referencia-dátum megadásával reprodukálható.
-
-Ez napi szintű kapacitásbecslés. Az órabecslések pontosságától függ; napi beosztás, naptár és százalékos haladásjelzés nem része a jelenlegi változatnak.
-
-## Helyi telepítés és futtatás
-
-Támogatott környezet: **macOS, Python 3.14.7, mise és futó Docker**. Csak az adatbázis fut konténerben (`postgres:17.6-bookworm`); a Python-komponensek közös `.venv` környezetet használnak. A Python-verziót a `mise.toml` és `.python-version`, a csomagverziókat a `requirements.txt` rögzíti. A `requirements.in` a közvetlen függőségek listája.
-
-A projekt gyökeréből, első alkalommal:
+Első alkalommal futtasd ezeket a projekt gyökeréből.
 
 ```bash
 mise trust
@@ -56,19 +25,31 @@ mise run db:init
 mise run start
 ```
 
-A setup telepíti a függőségeket, és meglévő fájl felülírása nélkül készít helyi `.env`-et egyedi adatbázisjelszóval. A `db:init` a `backend.init_db` modult futtatja: létrehozza a hiányzó táblákat, megőrzi az adatokat. Meglévő táblaszerkezetet nem módosít; migrációs rendszer még nincs.
+Nyisd meg a [helyi alkalmazást](http://127.0.0.1:8501) vagy az [API-dokumentációt](http://127.0.0.1:8000/docs).
 
-A további indításokhoz elég a `mise run start`. A `start.py` megvárja az adatbázist, majd elindítja a backendet és a frontendet. Ha van `.env.render` fájl vagy `RENDER_API_KEY` környezeti változó, külön folyamatban elindítja az [időzített ellenőrzést](#karbantartás) is. Az ellenőrző hibája esetén a helyi alkalmazás tovább működik. A `Ctrl+C` leállítja az elindított komponenseket, az adatok a `study-load-planner_postgres_data` Docker-volume-ban maradnak.
-
-| Elérés | Helyi cím |
+| Művelet | Parancs |
 | --- | --- |
-| Frontend | <http://127.0.0.1:8501> |
-| API-dokumentáció | <http://127.0.0.1:8000/docs> |
-| PostgreSQL | `127.0.0.1:5433` |
+| Következő indítás | `mise run start` |
+| Leállítás az adatok megőrzésével | `Ctrl+C` az indító terminálban |
+| Teljes tesztcsomag | `mise run test` |
 
-Külön indítás: `mise run db:up`, majd külön terminálokban `mise run backend` és `mise run frontend`. Leállításuk `Ctrl+C`, az adatbázisé `mise run db:down`. A `docker compose down -v` törölné a mentett adatokat.
+## Részletes dokumentáció
 
-Mise nélkül, telepített Python 3.14.7-tel:
+<details>
+<summary><strong>Helyi telepítés, külön indítás és PyCharm</strong></summary>
+
+A PostgreSQL a `postgres:17.6-bookworm` konténerben fut, alapértelmezés szerint a `127.0.0.1:5433` címen érhető el. A Python-komponensek közös `.venv` környezetet használnak. A Python verzióját a [mise.toml](mise.toml) és a [.python-version](.python-version), a csomagverziókat a [requirements.txt](requirements.txt) rögzíti. A [requirements.in](requirements.in) a közvetlen függőségeket sorolja fel.
+
+- A `mise run setup` telepíti a függőségeket, és ha még nincs helyi `.env`, létrehozza egyedi adatbázisjelszóval.
+- A `mise run db:up` elindítja a PostgreSQL-t. A `mise run db:init` a [backend.init_db](backend/init_db.py) modullal létrehozza a hiányzó táblákat. A meglévő adatokat és táblaszerkezetet érintetlenül hagyja. A projektben nincs automatikus sémamigráció.
+- A `mise run start` a [start.py](start.py) szkriptet futtatja. Ez megvárja az adatbázist, majd elindítja a FastAPI és a Streamlit szerverét. Ha van `.env.render` fájl vagy `RENDER_API_KEY` környezeti változó, külön folyamatban elindul a csak olvasó `--watch` ellenőrzés is. Az ellenőrző hibája esetén az alkalmazás tovább működik.
+- A `Ctrl+C` leállítja a szkript által indított folyamatokat és az adatbázist. Az adatok a `study-load-planner_postgres_data` Docker-kötetben maradnak.
+
+### A komponensek külön indítása
+
+Futtasd a `mise run db:up` parancsot, majd külön terminálokban a `mise run backend` és a `mise run frontend` parancsokat. A két szervert a saját termináljában a `Ctrl+C` billentyűkkel, az adatbázist a `mise run db:down` paranccsal állíthatod le. A `docker compose down -v` törölné a mentett adatokat.
+
+### Telepítés mise nélkül, Python 3.14.7-tel
 
 ```bash
 python3 -m venv .venv
@@ -82,7 +63,10 @@ python start.py
 
 PyCharmban a projekt interpretere a `.venv/bin/python` legyen.
 
-## Konfiguráció és titkok
+</details>
+
+<details>
+<summary><strong>Konfiguráció és titkok</strong></summary>
 
 | Beállítás | Feladat |
 | --- | --- |
@@ -92,9 +76,51 @@ PyCharmban a projekt interpretere a `.venv/bin/python` legyen.
 | `HTTP_TIMEOUT_SECONDS` | A frontend HTTP-kéréseinek időkorlátja |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | A helyi Docker-adatbázis beállításai |
 
-A helyi `.env.example` és a felhős `.env.render.example` csak ártalmatlan mintát tartalmaz. A valódi `.env`, `.env.render` és `.streamlit/secrets.toml` Gitből kizárt. A felhőben a szolgáltató konfigurációját használjuk. A titkokat a felhasználó kézzel állítja be; nem kerülhetnek kódba, naplóba, felületre vagy AI-eszközhöz. A `.gitignore` önmagában nem korlátozza az AI olvasási jogosultságát.
+A [helyi](.env.example) és a [felhős](.env.render.example) konfigurációs minta csak példaértékeket tartalmaz. A valódi `.env`, `.env.render` és `.streamlit/secrets.toml` fájlokat kizártuk a Gitből. A felhőben a szolgáltató beállításait használjuk. A titkokat kézzel add meg. Ne kerüljenek kódba, naplóba, felületre vagy AI-eszközhöz. A `.gitignore` önmagában nem korlátozza az AI olvasási jogosultságát.
 
-## API
+</details>
+
+<details>
+<summary><strong>Architektúra, adatút és adatforrások</strong></summary>
+
+**Streamlit → FastAPI → szolgáltatásréteg → SQLAlchemy → PostgreSQL → API-válasz → Streamlit**
+
+A frontend HTTP-n keresztül hívja az API-t. A terhelést adatbázistól független függvények számítják ki.
+
+| Mappa | Szerep |
+| --- | --- |
+| `backend/` | API-végpontok, Pydantic-sémák, ORM-modellek és feldolgozás |
+| `frontend/` | Háromoldalas Streamlit-felület, külön HTTP-klienssel |
+| `maintenance/` | Időzített Render-ellenőrzés, írástiltás, adatmentés és helyi próbavisszaállítás |
+| `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
+| `docs/` | A felhős cserepróba eredménye és szűrt naplója |
+
+A `Subject` a tantárgyakat, a `Task` a hozzájuk tartozó feladatokat tárolja idegen kulcsos kapcsolattal. Az API kérésenként külön SQLAlchemy-munkamenetet használ. Sikeres mentéskor véglegesíti a tranzakciót (`commit`), hiba esetén visszagörgeti (`rollback`). Az adatok saját felhasználói adatbevitelből származnak. A tesztadatok fiktívek, a bemutatóhoz a felületen is felvihetők.
+
+</details>
+
+<details>
+<summary><strong>Terhelésszámítás és ellenőrző példa</strong></summary>
+
+A bemenet a feladatlista, a referencia-dátum és egy pozitív, véges napi órakeret. A feladathoz nemnegatív hátralévő munkaidő tartozik.
+
+1. A kész feladatokat kihagyjuk. A kezdőnap előtt lejárt, befejezetlen feladatokat külön listázzuk.
+2. A többit határidő, csökkenő fontosság, majd növekvő azonosító szerint rendezzük.
+3. Határidőnként összegezzük az addig esedékes munkát, és összevetjük az addigi tanulási kapacitással.
+4. A hiány a szükséges és a rendelkezésre álló idő különbsége, legalább nulla.
+
+A kezdőnap és a határidő napja is beleszámít, hétvégén is azonos napi kerettel. A `task_hours` az adott határidő feladataié, a `required_hours` az addig összesített munka. A lejárt feladatok egyik összegbe sem kerülnek. Az órákat `Decimal` típussal számoljuk, az adatbázis két tizedesjeggyel tárolja.
+
+### Példa a számítás ellenőrzésére
+
+Rögzíts egy 6 órás beadandót és egy 7 órás ZH-felkészülést 2026. október 21-i határidővel. Válaszd október 17-ét kezdőnapnak, napi 2 órás kerettel. Ha nincs más esedékes feladat, az öt nap alatt 10 órád van a 13 órányi munkára. A várható hiány **3 óra**.
+
+A becslés a megadott óraszámoktól függ. A tervező napi kapacitással számol. A napi beosztás, a naptár és a százalékos haladásjelzés kívül esik a jelenlegi változat célján.
+
+</details>
+
+<details>
+<summary><strong>API-végpontok, validáció és hibakezelés</strong></summary>
 
 A kérés- és válaszmodelleket Pydantic-sémák írják le. A `/docs` interaktív felületén a teljes kérésformátum kipróbálható.
 
@@ -110,11 +136,14 @@ A kérés- és válaszmodelleket Pydantic-sémák írják le. A `/docs` interakt
 | GET | `/health` | Backend elérhetősége | 200 |
 | GET | `/health/db` | Adatbázis-kapcsolat ellenőrzése | 200 |
 
-Hibás bemenetnél `422`, hiányzó rekordnál `404`, adatbázishibánál titokmentes `503` válasz érkezik. A tantárgynév szélső szóközeit levágjuk; a nevek és feladatcímek 1–200 karakteresek. A kész feladat ideje nulla, de nulla óra önmagában nem jelent kész állapotot. Az óraszámok a JSON-válaszokban szövegként szerepelnek.
+Hibás bemenetnél `422`, hiányzó rekordnál `404`, adatbázishibánál titokmentes `503` válasz érkezik. A tantárgynév szélső szóközeit levágjuk. A nevek és feladatcímek 1–200 karakteresek. A kész feladat ideje nulla, de nulla óra önmagában nem jelent kész állapotot. Az óraszámok a JSON-válaszokban szövegként szerepelnek.
 
 A frontend kezeli az üres eredményt és a sikertelen kéréseket. A saját backendnaplók időponttal, szinttel és modulnévvel az `stderr` kimenetre kerülnek.
 
-## Paradigmák és tervezési döntések
+</details>
+
+<details>
+<summary><strong>Paradigmák és tervezési döntések</strong></summary>
 
 | Paradigma | Konkrét megvalósítás |
 | --- | --- |
@@ -122,19 +151,22 @@ A frontend kezeli az üres eredményt és a sikertelen kéréseket. A saját bac
 | Funkcionális | Az ugyanott található `order_tasks()` és `calculate_available_hours()` azonos bemenetből azonos eredményt ad, nem módosít bemenetet, és nem végez fájl-, hálózati vagy adatbázis-műveletet. |
 | Objektumorientált | A [PlanningService.analyze()](backend/services/planning_service.py) a kapott Session segítségével betölti az ORM-adatokat, számítási bemenetté alakítja őket, és meghívja az elemzést. |
 
-**Napi kapacitás az órarendi ütemezés helyett.** A cél a túlterhelés egyszerű jelzése, ezért a kezdőnapot és a határidőt is beszámító napi keretet választottuk. Az órára pontos beosztás több bemenetet és összetettebb modellt igényelne; a jelenlegi becslés nem kezeli például a reggeli ZH időpontját.
+**Napi tanulási keret.** A cél a túlterhelés egyszerű jelzése, ezért a kezdőnapot és a határidőt is beszámító napi keretet választottuk. Az órára pontos beosztás több bemenetet és összetettebb modellt igényelne. A jelenlegi becslés nem kezeli például a reggeli ZH időpontját.
 
 **Lejárt munka külön kezelése.** A lejárt feladatok későbbi terhelésbe görgetése félreérthető hiányt eredményezett. Külön listán láthatók, így az esedékes terhelés az aktuális határidőkről szól. A vállalt korlát, hogy a rendszer a lejárt munkát nem ütemezi át automatikusan.
 
-## Tesztelés és CI
+</details>
+
+<details>
+<summary><strong>Tesztek, GitHub Actions és a hibajavítás igazolása</strong></summary>
+
+A GitHub Actions minden push után lefuttatja a teljes tesztcsomagot. Helyben aktivált virtuális környezetből a következő paranccsal futtathatod.
 
 ```bash
-mise run test
-# Vagy aktivált virtuális környezetből:
 python -m pytest
 ```
 
-A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket; több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
+A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket. Több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
 
 A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. Külön [egységteszt](tests/unit/test_render_create.py) igazolja, hogy félbeszakadt létrehozás után a program megkeresi a meglévő példányt, és nem küld újabb létrehozási kérést. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják.
 
@@ -153,7 +185,12 @@ A próbát a felhős telepítéshez nem kapcsolt `ci-demo` ágon végeztük. A h
 
 A teszt egyik esetében 2026. október 17-től 21-ig napi 1,5 óra áll rendelkezésre. A két dátum különbsége 4 nap, így a hibás kód 6 órát számolt. Mindkét szélső napot beleszámítva 5 nap áll rendelkezésre, vagyis a helyes eredmény **7,5 óra**.
 
-## Felhős telepítés
+</details>
+
+<details>
+<summary><strong>Felhős telepítés és üzemeltetési korlátok</strong></summary>
+
+A frontend a Streamlit Community Cloudon fut. A FastAPI-backend és a PostgreSQL-adatbázis a Render frankfurti régiójában található.
 
 | Komponens | Felhős elérés |
 | --- | --- |
@@ -163,26 +200,26 @@ A teszt egyik esetében 2026. október 17-től 21-ig napi 1,5 óra áll rendelke
 
 A gépről végzett inicializáláshoz a Render **External Database URL**, a vele azonos régióban futó backendhez az **Internal Database URL** szükséges. A sémát `postgresql+psycopg://` értékre állítjuk, és `sslmode=require` paramétert használunk (`?`, meglévő paramétereknél `&` után). [Kapcsolódási útmutató](https://render.com/docs/postgresql-creating-connecting)
 
-Új környezetben a `cp -n .env.render.example .env.render` megőrzi a meglévő konfigurációt. A valódi értékek kézi kitöltése után, a saját terminálodban:
+Új környezetben a `cp -n .env.render.example .env.render` megőrzi a meglévő konfigurációt. A valódi értékek kézi kitöltése után futtasd az inicializálást a saját terminálodban.
 
 ```bash
 .venv/bin/python -m dotenv -f .env.render run -- .venv/bin/python -m backend.init_db
 ```
 
-A `-f` után projekten kívüli konfigurációs fájl is megadható. A parancs a hiányzó felhős táblákat hozza létre; helyi adatokat nem másol át.
+A `-f` után projekten kívüli konfigurációs fájl is megadható. A parancs a hiányzó felhős táblákat hozza létre. Helyi adatokat nem másol át.
 
-A GitHub-tárolóhoz kapcsolt Render **Web Service** beállításai:
+### A GitHub-tárolóhoz kapcsolt Render Web Service beállításai
 
 | Beállítás | Érték |
 | --- | --- |
 | Name / Branch | `study-load-planner-api` / `main` |
 | Region / Instance Type | `Frankfurt` / `Free` |
 | Runtime / Root Directory | `Python 3` / üres, a projekt gyökere |
-| Python-verzió | `.python-version`: `3.14.7`; az esetleges `PYTHON_VERSION` is ezzel egyezzen |
+| Python-verzió | `.python-version`: `3.14.7`. Az esetleges `PYTHON_VERSION` is ezzel egyezzen |
 | Build Command | `python -m pip install -r requirements.txt` |
 | Start Command | `python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
 | Health Check Path | `/health` |
-| Auto-Deploy | `Off`; később `Manual Deploy → Deploy latest commit` |
+| Auto-Deploy | `Off`. Később `Manual Deploy → Deploy latest commit` |
 
 Az első telepítéskor a `DATABASE_URL` értékét kézzel, a Render **Environment** beállításaiban adjuk meg.
 
@@ -199,9 +236,14 @@ HTTP_TIMEOUT_SECONDS = "90"
 
 A Render Free backend 15 perc inaktivitás után leállhat, az újraindulás körülbelül egy perc. A helyi fájlrendszere nem tartós. Az ingyenes PostgreSQL 30 nap után elérhetetlenné válik, és munkaterületenként egy aktív ingyenes példány engedett. A bemutató előtt az alkalmazást el kell indítani. [Render csomagkorlátok](https://render.com/docs/free)
 
-További telepítési források: [FastAPI Renderen](https://render.com/docs/deploy-fastapi), [Python-verzió](https://render.com/docs/python-version), [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud).
+### További telepítési források
 
-## Karbantartás
+[FastAPI Renderen](https://render.com/docs/deploy-fastapi), [Python-verzió](https://render.com/docs/python-version), [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud).
+
+</details>
+
+<details>
+<summary><strong>Karbantartás, írástiltás, mentés és helyi próbavisszaállítás</strong></summary>
 
 Az állapotlekérdezéshez a helyi `.env.render` fájlban állítsd be a `RENDER_POSTGRES_ID` azonosítót és a `RENDER_API_KEY` kulcsot. A [Render API-kulcshoz](https://render.com/docs/api-keys) elegendő a **Postgres instances → Read** jogosultság.
 
@@ -246,11 +288,20 @@ A próbához fusson a Docker. A program ellenőrzi a fájlokat, majd külön `po
 
 A `--backup` önmagában nem kapcsolja be az írástiltást. A végső mentés előtt az írástiltás bekapcsolása után még meg kell várni a [korábbi példány leállását](https://render.com/docs/deploys). A `--maintenance on` csak az új backend állapotát igazolja.
 
+</details>
+
+<details>
+<summary><strong>Render-adatbázis cseréje és megszakított futás folytatása</strong></summary>
+
+A [2026. december 15-i felhős cserepróba](docs/csereproba.md) sikeresen lezárult. A naplóban az időzítéstől a megszakítás utáni folytatásig és az átállás ellenőrzéséig követheted a lépéseket.
+
 ### Előellenőrzés és egyszeri engedély
 
 1. A Docker fusson. A `.env.render` fájlban a kijelölt projekt `RENDER_POSTGRES_ID`, `RENDER_SERVICE_ID`, `RENDER_BACKEND_URL` és `RENDER_API_KEY` értékei szerepeljenek. A csere a [Render API-tól](https://api-docs.render.com/reference/retrieve-postgres-connection-info) kéri le a kapcsolati címeket, és csak memóriában tartja őket.
 2. Futtasd a `.venv/bin/python -m maintenance --preflight` parancsot. Ellenőrzi a forrást, a szolgáltatást, a munkaterületet, az [aktív Free példányok számát](https://render.com/docs/free#free-postgres), az API olvasási hozzáféréseit, a két tábla olvashatóságát, a Dockert és a mentési mappa írhatóságát. Ugyanezek az ellenőrzések a csere kezdetén is lefutnak.
 3. A Render **Account Settings → API Keys** részén ellenőrizd a [kulcs jogosultságait](https://render.com/docs/api-keys). A karbantartási módhoz fent felsorolt jogok mellett a **Postgres instances → Read & write** és a **Postgres credentials and connection details → Read** szükséges. A `--preflight` az írási jogokat és a későbbi létrehozás sikerét nem tudja igazolni. A `--permissions-checked` a kézi ellenőrzést nyugtázza.
+
+Ha a forrásadatbázis a csere indításakor már elérhetetlen, az előellenőrzés leállítja a folyamatot. A `--resume` egy korábban elindított, mentett cserét folytat. A `--test-restore` csak helyben ellenőrzi a mentést. Korábbi mentésből önálló felhős helyreállítást a program nem indít.
 
 **A következő parancsok véglegesen törölhetik a kijelölt forrást.** Csak erre engedélyezett, fiktív adatokat tartalmazó környezetben használd őket. A `FORRÁS` helyére az eredeti `dpg-` kezdetű azonosító kerül. Válassz egyetlen indítási módot.
 
@@ -292,10 +343,13 @@ A példány megjelenített neve és a [belső adatbázisnév](https://render.com
 
 Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét és a Render eseményeit. A fenti `--resume` az eredeti forrás engedélyével folytatja a mentett futást. A folytatás előtt hagyd változatlanul a helyi `RENDER_POSTGRES_ID` értékét és a mentett állapotot. Befejezett futásnál már csak az új példány állapotát ellenőrzi.
 
-A [felhős cserepróba naplója és eredménye](docs/csereproba.md) bemutatja, hogyan folytatódott a megszakított futás a már létrehozott példánnyal.
+</details>
 
-## Források és AI-használat
+<details>
+<summary><strong>Források és AI-használat</strong></summary>
 
 A feladat alapja a Multi paradigmás programozási nyelvek tárgy Python-beadandójának kiírása és a [projektterv](PROJEKTTERV.md). A technológiai útmutatókhoz a [FastAPI](https://fastapi.tiangolo.com/), [Streamlit](https://docs.streamlit.io/), [SQLAlchemy](https://docs.sqlalchemy.org/) és [mise](https://mise.jdx.dev/) hivatalos dokumentációját használjuk.
 
 **OpenAI Codex** segített a tervezésben, kódolásban, tesztelésben, dokumentációban és a felhős telepítés előkészítésében. Az eredményeket kódáttekintéssel, automatizált tesztekkel, kézzel levezetett számítási példákkal és helyi felületi próbákkal ellenőriztük. A generált kód megértése és a bemutatási felkészülés a munka része. Valódi jelszót, API-kulcsot és bizalmas adatot nem adunk át AI-eszköznek.
+
+</details>
