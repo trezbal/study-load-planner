@@ -108,7 +108,7 @@ def calculate_available_hours(
     capacity = _hours(daily_capacity_hours)
     if capacity == 0:
         raise ValueError("A napi tanulási kapacitásnak pozitívnak kell lennie.")
-    days = max(0, (deadline - reference_date).days + 1)
+    days = max(0, (deadline - reference_date).days)
     return capacity * days
 
 
