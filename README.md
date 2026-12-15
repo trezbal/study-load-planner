@@ -8,7 +8,7 @@ ZH- és beadandóterhelés-tervező a Multi paradigmás programozási nyelvek t�
 - **Feladatok:** tantárgyhoz rendelt ZH vagy beadandó felvitele, listázása, hátralévő idejének és készültségének módosítása. A fontosság 1–5; készre jelöléskor a hátralévő idő nulla lesz.
 - **Terheléstervezés:** kezdő dátum és napi tanulási keret alapján javasolt sorrend, határidőnkénti összesítés és diagram. A lejárt feladatok külön listába kerülnek.
 
-Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A [2026. december 15-i felhős cserepróba](docs/csereproba.md) sikeresen lezárult. A GitHub Actions beállítása még hátravan.
+Az alkalmazás helyben és a [felhőben](#felhős-telepítés) is elérhető. A frontend a Streamlit Community Cloudon, a backend és a PostgreSQL-adatbázis a Render frankfurti régiójában fut. A [2026. december 15-i felhős cserepróba](docs/csereproba.md) sikeresen lezárult. A [GitHub Actions](#tesztelés-és-ci) minden push után lefuttatja a teljes tesztcsomagot.
 
 [Projektterv](PROJEKTTERV.md) · [Feladatkiírás](Python_Beadandó.pdf)
 
@@ -137,6 +137,19 @@ python -m pytest
 A [tervezési egységtesztek](tests/unit/test_planning.py) rögzített dátumokkal, kézzel levezetett eredményekkel ellenőrzik a normál, határ- és hibás eseteket; több teszt paraméterezett. Az API-integrációs tesztek valódi API → service → SQLAlchemy → elkülönített SQLite-adatbázis útvonalat használnak, a választ és a mentett adatot is ellenőrzik. A sématesztek a validációt, a Streamlit AppTest-tesztek a felületet vizsgálják helyettesített HTTP-válaszokkal. A csomaghoz élő szerver, Docker vagy felhős titok nem szükséges.
 
 A [Render-tesztek](tests/unit/test_render_status.py) helyettesített HTTP-válaszokkal ellenőrzik az átmeneti hibákat. A mentési tesztek a [hibás fájlok elutasítását](tests/unit/test_backup.py) és a [visszaállítást](tests/integration/test_backup_restore.py) vizsgálják. A [vezérlő tesztje](tests/integration/test_controller.py) helyi SQLite-adatbázisokkal és szimulált HTTP-válaszokkal futtatja végig a cserét és a [megszakítás utáni folytatást](tests/integration/test_recovery.py). Külön is futtatható a `.venv/bin/python -m pytest -q tests/integration/test_controller.py` paranccsal.
+
+### GitHub Actions és a hibajavítás igazolása
+
+A [Python-tesztek munkafolyamat](.github/workflows/tests.yml) Ubuntu környezetben a [`.python-version`](.python-version) szerinti Pythont használja. Telepíti a [rögzített függőségeket](requirements.txt), majd a helyi teszteléssel megegyező `python -m pytest` parancsot futtatja. A tesztek maguk hozzák létre az elkülönített SQLite-adatbázisokat.
+
+A próbát a felhős telepítéshez nem kapcsolt `ci-demo` ágon végeztük. A hibás változat nem került a `main` ágra vagy az éles alkalmazásba.
+
+| GitHub Actions-futás | Változtatás és eredmény |
+| --- | --- |
+| [Sikertelen futás · `78ab177`](https://github.com/trezbal/study-load-planner/actions/runs/49525521443) | A [`calculate_available_hours()`](backend/services/planning.py#L96) függvényből szándékosan kivettük a `+ 1` tagot. A számítás így egy nappal kevesebb tanulási időt adott, amit a [meglévő teszt](tests/unit/test_planning.py#L87-L97) jelzett. |
+| [Sikeres futás · `db8696d`](https://github.com/trezbal/study-load-planner/actions/runs/49526225523) | Visszaállítottuk a `(deadline - reference_date).days + 1` kifejezést. A kezdőnap és a határidő napja is beleszámít a keretbe. A teljes tesztcsomag a tesztek módosítása vagy kihagyása nélkül sikeresen lefutott. |
+
+A teszt egyik esetében 2026. október 17-től 21-ig napi 1,5 óra áll rendelkezésre. A két dátum különbsége 4 nap, így a hibás kód 6 órát számolt. Mindkét szélső napot beleszámítva 5 nap áll rendelkezésre, vagyis a helyes eredmény **7,5 óra**.
 
 ## Felhős telepítés
 
