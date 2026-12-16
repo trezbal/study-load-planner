@@ -135,7 +135,36 @@ A frontend HTTP-n keresztül hívja az API-t. A terhelést adatbázistól függe
 | `tests/` | Közös pytest-tesztcsomag, rögzített tesztadatokkal |
 | `docs/` | A felhős cserepróba eredménye és szűrt naplója |
 
-A `Subject` a tantárgyakat, a `Task` a hozzájuk tartozó feladatokat tárolja idegen kulcsos kapcsolattal. Az API kérésenként külön SQLAlchemy-munkamenetet használ. Sikeres mentéskor véglegesíti a tranzakciót (`commit`), hiba esetén visszagörgeti (`rollback`). Az adatok saját felhasználói adatbevitelből származnak. A tesztadatok fiktívek, a bemutatóhoz a felületen is felvihetők.
+Az API kérésenként külön SQLAlchemy-munkamenetet használ. Sikeres mentéskor véglegesíti a tranzakciót (`commit`), hiba esetén visszagörgeti (`rollback`). A tantárgyakat és a feladatokat a felhasználó rögzíti. A tesztadatok fiktívek, a bemutatóhoz a felületen is felvihetők.
+
+</details>
+
+<details>
+<summary><strong>Adatmodell – tantárgyak és feladatok</strong></summary>
+
+Egy tantárgyhoz több feladat is tartozhat. Minden feladat pontosan egy tantárgyra hivatkozik a `tasks.subject_id` idegen kulccsal. Az API a `subject_name` értékét a kapcsolódó tantárgyból olvassa ki, így átnevezés után az új név minden feladatnál megjelenik.
+
+### Tantárgyak (`subjects`)
+
+| Mező | PostgreSQL-típus | Jelentés és szabály |
+| --- | --- | --- |
+| `id` | `INTEGER` | Az adatbázis által kiosztott elsődleges kulcs. |
+| `name` | `VARCHAR(200)` | A tantárgy neve. Az API a szélső szóközök levágása után 1–200 karaktert fogad el. |
+
+### Feladatok (`tasks`)
+
+| Mező | PostgreSQL-típus | Jelentés és szabály |
+| --- | --- | --- |
+| `id` | `INTEGER` | Az adatbázis által kiosztott elsődleges kulcs. |
+| `subject_id` | `INTEGER` | Idegen kulcs a `subjects.id` mezőre. A tantárgynak már léteznie kell. |
+| `title` | `VARCHAR(200)` | A feladat címe, a szélső szóközök levágása után 1–200 karakter. |
+| `task_type` | `VARCHAR(8)` | A megengedett értékek a `zh` és a `beadando`. |
+| `deadline` | `DATE` | A határidő napja, napszak nélkül. |
+| `remaining_hours` | `NUMERIC(8, 2)` | A még szükséges munkaórák száma. Legalább nulla, legfeljebb két tizedesjeggyel. |
+| `importance` | `INTEGER` | Fontosság 1 és 5 között. Az alapérték 1. |
+| `is_completed` | `BOOLEAN` | A feladat elkészült-e. Az alapérték `false`. Készre jelöléskor a szolgáltatás nullázza a hátralévő időt. |
+
+A táblákat a [Subject](backend/models/subject.py) és a [Task](backend/models/task.py) SQLAlchemy-modellek írják le. A kezdőnapot és a napi tanulási keretet a felhasználó az adott [terhelésszámításhoz](backend/schemas/planning.py) adja meg. Ezeket a paramétereket az alkalmazás nem menti az adatbázisba.
 
 </details>
 
@@ -388,7 +417,7 @@ Bizonytalan eredménynél a folyamat megáll. Ellenőrizd a `--state` kimenetét
 <details>
 <summary><strong>Források és AI-használat</strong></summary>
 
-A feladat alapja a Multi paradigmás programozási nyelvek tárgy Python-beadandójának kiírása és a [projektterv](PROJEKTTERV.md). A technológiai útmutatókhoz a [FastAPI](https://fastapi.tiangolo.com/), [Streamlit](https://docs.streamlit.io/), [SQLAlchemy](https://docs.sqlalchemy.org/) és [mise](https://mise.jdx.dev/) hivatalos dokumentációját használjuk.
+A feladat alapja a Multi paradigmás programozási nyelvek tárgy Python-beadandójának kiírása. A technológiai útmutatókhoz a [FastAPI](https://fastapi.tiangolo.com/), [Streamlit](https://docs.streamlit.io/), [SQLAlchemy](https://docs.sqlalchemy.org/) és [mise](https://mise.jdx.dev/) hivatalos dokumentációját használjuk.
 
 **OpenAI Codex** segített a tervezésben, kódolásban, tesztelésben, dokumentációban és a felhős telepítés előkészítésében. Az eredményeket kódáttekintéssel, automatizált tesztekkel, kézzel levezetett számítási példákkal és helyi felületi próbákkal ellenőriztük. A generált kód megértése és a bemutatási felkészülés a munka része. Valódi jelszót, API-kulcsot és bizalmas adatot nem adunk át AI-eszköznek.
 
