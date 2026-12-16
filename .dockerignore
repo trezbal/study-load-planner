@@ -1,0 +1,6 @@
+# Only application sources and public configuration belong in the build context.
+**
+!requirements.txt
+!backend/**/*.py
+!frontend/**/*.py
+!.streamlit/config.toml

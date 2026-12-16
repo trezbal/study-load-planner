@@ -47,7 +47,7 @@ def main() -> int:
     database_started = False
     try:
         subprocess.run(
-            ["docker", "compose", "up", "-d", "--wait"], cwd=ROOT, check=True
+            ["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT, check=True
         )
         database_started = True
         commands = [

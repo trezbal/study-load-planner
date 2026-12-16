@@ -21,11 +21,11 @@ run = "python -m streamlit run frontend/app.py --server.address 127.0.0.1 --serv
 
 [tasks."db:up"]
 description = "PostgreSQL indítása, készenlét megvárásával"
-run = "docker compose up -d --wait"
+run = "docker compose up -d --wait db"
 
 [tasks."db:down"]
 description = "PostgreSQL leállítása, adatok megőrzésével"
-run = "docker compose down"
+run = "docker compose stop db"
 
 [tasks."db:init"]
 description = "A hiányzó subjects és tasks táblák létrehozása"

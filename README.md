@@ -12,7 +12,22 @@ Az élő bemutatóban csak fiktív adatokat használj. Az első kérésnél a Re
 
 ## Helyi gyorsindítás
 
-Az alábbi parancsokhoz macOS, [mise](https://mise.jdx.dev/) és futó Docker szükséges. A mise telepíti a Python 3.14.7-et. Ha már telepítetted ezt a Python-verziót, az első lenyitható szakaszban megtalálod a mise nélküli indítást is. Az alkalmazás helyben Render-fiók nélkül is működik.
+Válassz egy indítási módot. Mindkettő ugyanazt a helyi adatbázist és ugyanazokat a portokat használja. A váltás előtt állítsd le a futó alkalmazást. Helyben nincs szükség Render-fiókra.
+
+### Teljes alkalmazás Docker Compose-zal
+
+Futó Docker és Compose v2 szükséges. A projekt gyökeréből futtasd az alábbi parancsokat. Az első sor a Python 3 alapkönyvtárával készít helyi `.env` fájlt. Ha már van ilyen fájlod, megőrzi a beállításaidat, és ezt a lépést ki is hagyhatod.
+
+```bash
+python3 scripts/setup_local.py
+docker compose up --build --wait
+```
+
+Az indítás megvárja mindhárom szolgáltatás üzemkész állapotát. Nyisd meg a [tervezőt](http://127.0.0.1:8501) vagy az [API-dokumentációt](http://127.0.0.1:8000/docs). Az állapotot a `docker compose ps` mutatja. A `docker compose down` leállítja és eltávolítja a konténereket, az adatokat megőrzi.
+
+### Fejlesztés a mise használatával
+
+Az alábbi parancsokhoz macOS, [mise](https://mise.jdx.dev/) és futó Docker szükséges. A mise telepíti a Python 3.14.7-et. Ebben a módban csak a PostgreSQL fut konténerben.
 
 Első alkalommal futtasd ezeket a projekt gyökeréből.
 
@@ -36,6 +51,31 @@ Nyisd meg a [helyi alkalmazást](http://127.0.0.1:8501) vagy az [API-dokumentác
 ## Részletes dokumentáció
 
 <details>
+<summary><strong>Docker Compose, szolgáltatások és adatmegőrzési próba</strong></summary>
+
+A [Compose-konfiguráció](compose.yaml) három szolgáltatást indít közös hálózaton. A [Dockerfile](Dockerfile) közös Python 3.14.7 alapból és a rögzített függőségekből építi a két alkalmazásképet. A [kizárási szabályok](.dockerignore) csak a szükséges Python-forrásokat, a függőséglistát és a nyilvános Streamlit-konfigurációt engedik be a buildbe.
+
+| Szolgáltatás | Belső kapcsolat és indítás | Helyi elérés |
+| --- | --- | --- |
+| `db` | PostgreSQL 17.6, a `pg_isready` ellenőrzi a kapcsolódást | `127.0.0.1:5433` alapértelmezésben |
+| `backend` | Megvárja a `db:5432` elérhetőségét. A `backend.init_db` létrehozza a hiányzó táblákat, majd elindul a FastAPI. | [Adatbázis-ellenőrzés](http://127.0.0.1:8000/health/db) |
+| `frontend` | Megvárja a backend sikeres `/health/db` válaszát. A Streamlit a `http://backend:8000` címen hívja az API-t. | [Tervező](http://127.0.0.1:8501) |
+
+A Compose a helyi `.env` fájl `POSTGRES_DB`, `POSTGRES_USER` és `POSTGRES_PASSWORD` értékeit használja a PostgreSQL és a backend beállításához. A backend külön `PGPASSWORD` változóban kapja meg a jelszót. A `POSTGRES_PORT` a gépről elérhető portot állítja. A konténerekben a Compose megadja a belső `DATABASE_URL` és `BACKEND_URL` értékét, így a helyi fejlesztéshez beállított címeket változatlanul hagyhatod.
+
+A `MAINTENANCE_MODE` a backend írástiltását, a `HTTP_TIMEOUT_SECONDS` a frontend időkorlátját szabályozza. A Render-karbantartó külön, a gazdagépen futtatható. A konténerek indítása nem indít felhős műveletet.
+
+### Adatmegőrzés ellenőrzése
+
+1. A felületen vegyél fel egy próbatantárgyat, majd egy hozzá tartozó 5 órás ZH-t. Jegyezd fel a neveket és a határidőt.
+2. Futtasd a `docker compose down`, majd a `docker compose up --wait` parancsot. A PostgreSQL a `study-load-planner_postgres_data` nevű kötetben őrzi az adatokat. **A `-v` kapcsoló a leállításkor törölné ezt a kötetet.**
+3. Nyisd meg újra a listákat, és ellenőrizd a tantárgyat, a feladatot és a kapcsolatukat. Ha az indítás elakad, a `docker compose logs --tail 50 db backend frontend` paranccsal nézheted meg a szolgáltatások naplóit.
+
+**A 2026. december 16-i próba eredménye.** Elkülönített Compose-projektben mindhárom szolgáltatás üzemkész lett. A Streamlit űrlapján mentett tantárgy és az API-n keresztül felvett ZH a konténerek újralétrehozása után is megmaradt. A december 16–17-i két napra napi 2 órával mindkét futás 4 óra kapacitást és 1 óra hiányt adott az 5 órás feladatra.
+
+</details>
+
+<details>
 <summary><strong>Helyi telepítés, külön indítás és PyCharm</strong></summary>
 
 A PostgreSQL a `postgres:17.6-bookworm` konténerben fut, alapértelmezés szerint a `127.0.0.1:5433` címen érhető el. A Python-komponensek közös `.venv` környezetet használnak. A Python verzióját a [mise.toml](mise.toml) és a [.python-version](.python-version), a csomagverziókat a [requirements.txt](requirements.txt) rögzíti. A [requirements.in](requirements.in) a közvetlen függőségeket sorolja fel.
@@ -56,7 +96,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python scripts/setup_local.py
-docker compose up -d --wait
+docker compose up -d --wait db
 python -m backend.init_db
 python start.py
 ```
