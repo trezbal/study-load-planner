@@ -12,6 +12,8 @@ Az élő bemutatóban csak fiktív adatokat használj. Az első kérésnél a Re
 
 ## Helyi gyorsindítás
 
+A helyi futtatást **macOS-en teszteltük**. Windowson a **WSL2** használatát javasoljuk, mert a `start.py` és a karbantartó program Unix-specifikus funkciókat használ. A parancsokat ilyenkor a WSL2 Linux-termináljában futtasd, akár mise használatával, akár közvetlenül Pythonnal indítod az alkalmazást.
+
 Válassz egy indítási módot. Mindkettő ugyanazt a helyi adatbázist és ugyanazokat a portokat használja. A váltás előtt állítsd le a futó alkalmazást. Helyben nincs szükség Render-fiókra.
 
 ### Teljes alkalmazás Docker Compose-zal
@@ -27,7 +29,7 @@ Az indítás megvárja mindhárom szolgáltatás üzemkész állapotát. Nyisd m
 
 ### Fejlesztés a mise használatával
 
-Az alábbi parancsokhoz macOS, [mise](https://mise.jdx.dev/) és futó Docker szükséges. A mise telepíti a Python 3.14.7-et. Ebben a módban csak a PostgreSQL fut konténerben.
+Az alábbi parancsokhoz [mise](https://mise.jdx.dev/) és futó Docker szükséges. A mise telepíti a Python 3.14.7-et. Ebben a módban csak a PostgreSQL fut konténerben.
 
 Első alkalommal futtasd ezeket a projekt gyökeréből.
 
